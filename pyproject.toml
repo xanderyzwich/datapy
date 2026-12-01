@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "datapy"
+dynamic = ["version"]
+description = "An intuitive lightweight file based database and query tool."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE.txt"]
+authors = [{ name = "Corey McCarty", email = "corey@mccarty.dev" }]
+keywords = ["file", "database", "query", "csv", "sql"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Topic :: Database",
+    "Environment :: Console",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "build"]
+
+[project.urls]
+Homepage = "https://github.com/xanderyzwich/datapy"
+Issues = "https://github.com/xanderyzwich/datapy/issues"
+
+[tool.setuptools]
+packages = ["datapy"]
+
+[tool.setuptools.dynamic]
+version = { attr = "datapy.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
