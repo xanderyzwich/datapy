@@ -96,7 +96,7 @@ cat people.csv | datapy -sa -w 'age > 40' | head
 Rows are read and written as they go. Picking columns and filtering rows
 takes a small, fixed amount of memory on a file of any size; sorting,
 grouping and counting use temporary disk space instead of memory. See
-[large files, pipes and memory](docs/performance.md) for details and
+[large files, pipes and memory](https://coreydmccarty.dev/datapy/performance/) for details and
 measurements.
 
 ### If you know SQL
@@ -110,7 +110,7 @@ datapy 'select name, job from people.csv where age > 40'
 ```
 
 `datapy --help` lists every flag, as does the
-[command line reference](docs/cli.md).
+[command line reference](https://coreydmccarty.dev/datapy/cli/).
 
 ### From Python
 
@@ -144,7 +144,7 @@ with datapy.stream("select name from people.csv where age > 40") as rows:
 ```
 
 Problems with a file or a statement raise `datapy.DatapyError`. The
-[Python API reference](docs/python-api.md) has the details.
+[Python API reference](https://coreydmccarty.dev/datapy/python-api/) has the details.
 
 ## What a query can do
 
@@ -154,13 +154,13 @@ work. A column is treated as numeric when every value in it is a number, so
 `age > 40` compares numbers rather than text. That is decided from the first
 1,000 rows; `-t zip` keeps a column as text.
 
-See [what a query can do](docs/sql-support.md) for the full rules and limits.
+See [what a query can do](https://coreydmccarty.dev/datapy/sql-support/) for the full rules and limits.
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the code layout and the
+See [CONTRIBUTING.md](https://coreydmccarty.dev/datapy/contributing/) for setup, the code layout and the
 checks that run before a release. Changes are listed in
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](https://coreydmccarty.dev/datapy/changelog/).
 
 Want to contribute? Great!
 

@@ -31,6 +31,8 @@ datapy = "datapy.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/xanderyzwich/datapy"
+Documentation = "https://coreydmccarty.dev/datapy/"
+Changelog = "https://coreydmccarty.dev/datapy/changelog/"
 Issues = "https://github.com/xanderyzwich/datapy/issues"
 
 [tool.setuptools]
