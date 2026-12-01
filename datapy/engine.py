@@ -1,18 +1,24 @@
 """
 Query a delimited text file with SQL.
 
-The file named in the statement's ``from`` clause is loaded into an in-memory
-SQLite database and the statement is executed against it. Nothing is ever
-written back to disk.
+A file is loaded into an in-memory SQLite database and statements are executed
+against it. Nothing is ever written back to disk.
+
+    with DataFile("people.csv") as people:
+        people.query("select name from people.csv where age > 40")
+
+``query()`` does the same for a single statement, opening the file named in its
+``from`` clause.
 """
 from __future__ import annotations
 
 import csv
+import os
 import re
 import sqlite3
 from dataclasses import dataclass
 
-__all__ = ["DatapyError", "Result", "query"]
+__all__ = ["DataFile", "DatapyError", "Result", "query"]
 
 
 class DatapyError(Exception):
@@ -56,35 +62,90 @@ _READ_ONLY_ACTIONS = {
 }
 
 
-def query(statement: str, *, header: bool = True, delimiter: str = ",") -> Result:
-    """Run a select statement against the file named in its from clause.
+class DataFile:
+    """A delimited text file opened for querying. Use it in a ``with`` block.
 
-    Columns can be referenced by header name, or by position as ``$1``, ``$2``...
-    When ``header`` is False the first line is treated as data and columns are
-    only available by position.
+    The file is read once when opened, so any number of queries can be run
+    without touching the disk again. Columns can be referenced by header name,
+    or by position as ``$1``, ``$2``... When ``header`` is False the first line
+    is treated as data and columns are only available by position.
     """
-    statement = statement.strip().rstrip(";").strip()
-    if not statement:
-        raise DatapyError("no query given")
 
-    path = _find_file(statement)
-    columns, rows = _read_file(path, header=header, delimiter=delimiter)
-    sql = _rewrite(statement, path, columns)
-
-    conn = sqlite3.connect(":memory:")
-    try:
-        _load(conn, path, columns, rows)
-        conn.row_factory = sqlite3.Row
-        conn.set_authorizer(_authorize)
+    def __init__(self, path, *, header: bool = True, delimiter: str = ","):
+        self.path = os.fspath(path)
+        self.columns, rows = _read_file(self.path, header=header, delimiter=delimiter)
+        self._conn = sqlite3.connect(":memory:")
         try:
-            cursor = conn.execute(sql)
+            _load(self._conn, self.path, self.columns, rows)
+        except BaseException:
+            self.close()
+            raise
+        self._conn.row_factory = sqlite3.Row
+        self._conn.set_authorizer(_authorize)
+
+    def __enter__(self) -> DataFile:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return f"DataFile({self.path!r})"
+
+    @property
+    def closed(self) -> bool:
+        return self._conn is None
+
+    def close(self) -> None:
+        """Release the loaded data. Closing twice is harmless."""
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    def query(self, statement: str) -> Result:
+        """Run a select statement against this file.
+
+        The from clause may name the file by the path it was opened with, by
+        its file name (``people.csv``) or by its name without the extension
+        (``people``).
+        """
+        if self.closed:
+            raise DatapyError(f"{self.path} is closed")
+        statement = _clean(statement)
+        for name in _find_files(statement):
+            if not self._is_named(name):
+                raise DatapyError(f"the query names {name}, but the open file is {self.path}")
+        sql = _rewrite(statement, self.path, self.columns)
+        try:
+            cursor = self._conn.execute(sql)
             fetched = cursor.fetchall()
         except (sqlite3.Error, sqlite3.Warning) as error:
             raise DatapyError(_explain(error)) from error
-        names = [d[0] for d in cursor.description or ()]
-        return Result(names, fetched)
-    finally:
-        conn.close()
+        return Result([d[0] for d in cursor.description or ()], fetched)
+
+    def _is_named(self, name: str) -> bool:
+        file_name = os.path.basename(self.path)
+        return (
+            name in (self.path, file_name, os.path.splitext(file_name)[0])
+            or os.path.abspath(name) == os.path.abspath(self.path)
+        )
+
+
+def query(statement: str, *, header: bool = True, delimiter: str = ",") -> Result:
+    """Run one select statement against the file named in its from clause."""
+    statement = _clean(statement)
+    files = _find_files(statement)
+    if len(files) > 1:
+        raise DatapyError("only one file can be queried at a time, found: " + ", ".join(sorted(files)))
+    with DataFile(files.pop(), header=header, delimiter=delimiter) as data:
+        return data.query(statement)
+
+
+def _clean(statement: str) -> str:
+    statement = statement.strip().rstrip(";").strip()
+    if not statement:
+        raise DatapyError("no query given")
+    return statement
 
 
 def _authorize(action, *_):
@@ -112,17 +173,15 @@ def _quote(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 
-def _find_file(statement: str) -> str:
+def _find_files(statement: str) -> set[str]:
     files = {_unquote(m.group("file")) for m in _TOKENS.finditer(statement) if m.group("file")}
     if not files:
         raise DatapyError("no file found: expected 'from <file>' in the query")
-    if len(files) > 1:
-        raise DatapyError("only one file can be queried at a time, found: " + ", ".join(sorted(files)))
-    return files.pop()
+    return files
 
 
 def _rewrite(statement: str, path: str, columns: list[str]) -> str:
-    """Point the from clause at the loaded table and turn $N into column names."""
+    """Point every from clause at the loaded table and turn $N into column names."""
 
     def replace(match: re.Match) -> str:
         if match.group("file"):

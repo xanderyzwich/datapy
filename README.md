@@ -78,12 +78,41 @@ as zip codes, stay text.
 
 ### From Python
 
+Open a file in a `with` block and query it as often as you like. The file is
+read once, when it is opened:
+
 ```python
 import datapy
 
-for row in datapy.query("select name, age from people.csv where age > 40"):
-    print(row["name"], row[1])
+with datapy.open("people.csv") as people:
+    print(people.columns)                      # ['name', 'age', 'job']
+
+    for row in people.query("select name, age from people.csv where age > 40"):
+        print(row["name"], row[1])             # by column name or position
+
+    minors = people.query("select $1 from people where $2 < 18")
+    print(len(minors))
 ```
+
+Statements are the same ones the command line accepts. Inside the block the
+`from` clause can name the file by its path, its file name (`people.csv`) or
+just its name without the extension (`people`).
+
+`datapy.open` takes the same options as the command line:
+
+```python
+with datapy.open("export.txt", header=False, delimiter=";") as data:
+    data.query("select $1 from export where $2 > 100")
+```
+
+For a single query there is a one-line form that opens the file named in the
+statement:
+
+```python
+rows = datapy.query("select name from people.csv where age > 40")
+```
+
+Problems with a file or a statement raise `datapy.DatapyError`.
 
 ## Development
 
