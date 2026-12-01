@@ -25,6 +25,9 @@ date, or if an example in the hand-written docs no longer produces the output
 shown. To have black run on every commit, `pip install pre-commit` and run
 `pre-commit install`.
 
+AI coding agents should read [AGENTS.md](AGENTS.md) first: it lists the
+decisions that are settled and the process to follow.
+
 ## How the code is laid out
 
 | Path | Role |
