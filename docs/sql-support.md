@@ -68,8 +68,9 @@ needs double quotes in the statement: `select "first name" from ...`.
 
 ## Column types
 
-Every value in a text file starts as text. Datapy looks at each column and
-treats it as a number only when every non-empty value in it is one:
+Every value in a text file starts as text. Datapy looks at the first 1,000
+rows of each column and treats it as a number only when every non-empty value
+there is one:
 
 | Values in the column | Treated as |
 |---|---|
@@ -95,6 +96,16 @@ is not lost:
 
 ```
 
+If a column only looks numeric in its first 1,000 rows, keep it as text with
+`-t` on the command line or `text=` in Python:
+
+```python
+>>> with datapy.open("people.csv", text=["age"]) as as_text:
+...     [tuple(row) for row in as_text.query("select age from people order by age")]
+[('101',), ('49',), ('7',)]
+
+```
+
 An empty field in a numeric column is `null`. A row with fewer fields than the
 header has `null` for the missing ones; a row with more fields is an error.
 
@@ -116,6 +127,9 @@ the path it was opened with, the file name, or the name without its extension:
 ## Limits
 
 - One file per query. Joins across files are not supported yet.
-- The whole file is loaded into memory when it is opened.
+- Memory use does not grow with the file, but a query that sorts, groups or
+  counts needs temporary disk space about the size of the file. See
+  [large files, pipes and memory](performance.md).
+- Column types are decided from the first 1,000 rows.
 - Files are read as UTF-8.
 - The delimiter is a single character.

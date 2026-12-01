@@ -36,6 +36,7 @@ shown. To have black run on every commit, `pip install pre-commit` and run
 | `tests/` | the test suite |
 | `docs/` | markdown documentation |
 | `tools/gendocs.py` | builds the generated docs |
+| `tools/benchmark.py` | times datapy against awk on a large generated file |
 
 Two rules, both enforced by `tests/test_entry_points.py`:
 

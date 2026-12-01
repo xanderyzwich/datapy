@@ -3,6 +3,9 @@
 An intuitive lightweight file based database and query tool.
 
   - Query csv files with SQL, without setting up a database
+  - An approachable alternative to `grep` and `awk`: columns by name, flags
+    you can guess
+  - Works in a pipeline and on files larger than memory
   - No dependencies outside the Python standard library
   - Read-only: your data files are never modified
 
@@ -81,11 +84,20 @@ when the value contains text in single quotes:
 datapy -sa people.csv -w "name = 'Ann'"
 ```
 
-Use `-` as the file name to read standard input:
+### Pipes and large files
+
+Leave the file out to read standard input. Results are written as csv, so
+datapy fits anywhere in a pipeline:
 
 ```sh
-cat people.csv | datapy -sa - -w 'age > 40'
+cat people.csv | datapy -sa -w 'age > 40' | head
 ```
+
+Rows are read and written as they go. Picking columns and filtering rows
+takes a small, fixed amount of memory on a file of any size; sorting,
+grouping and counting use temporary disk space instead of memory. See
+[large files, pipes and memory](docs/performance.md) for details and
+measurements.
 
 ### If you know SQL
 
@@ -122,6 +134,15 @@ Statements are the same ones the command line accepts. Inside the block the
 `from` clause can name the file by its path, its file name (`people.csv`) or
 just its name without the extension (`people`).
 
+For a result too large to hold in memory, `datapy.stream()` hands the rows
+over one at a time:
+
+```python
+with datapy.stream("select name from people.csv where age > 40") as rows:
+    for row in rows:
+        print(row["name"])
+```
+
 Problems with a file or a statement raise `datapy.DatapyError`. The
 [Python API reference](docs/python-api.md) has the details.
 
@@ -130,7 +151,8 @@ Problems with a file or a statement raise `datapy.DatapyError`. The
 One `select` statement against one file. The statement is run by SQLite, so
 `where`, `order by`, `group by`, `limit` and SQLite's built-in functions all
 work. A column is treated as numeric when every value in it is a number, so
-`age > 40` compares numbers rather than text.
+`age > 40` compares numbers rather than text. That is decided from the first
+1,000 rows; `-t zip` keeps a column as text.
 
 See [what a query can do](docs/sql-support.md) for the full rules and limits.
 

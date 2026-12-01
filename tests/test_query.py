@@ -117,7 +117,7 @@ def test_query_cannot_write_files(people, tmp_path):
 def test_too_many_fields(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,2,3\n")
-    with pytest.raises(DatapyError, match="row 2 has 3 fields"):
+    with pytest.raises(DatapyError, match="line 2 has 3 fields"):
         query(f"select * from {path}")
 
 

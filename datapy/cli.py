@@ -19,7 +19,7 @@ import os
 import re
 import sys
 
-from datapy import DatapyError, __version__, query
+from datapy import DatapyError, __version__, stream
 
 USAGE = """\
 %(prog)s -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
@@ -29,7 +29,8 @@ USAGE = """\
 
 EPILOG = """\
 arguments:
-  FILE        the data file to query, or - for standard input
+  FILE        the data file to query. Leave it out, or use -, to read
+              standard input
   COLUMNS     with -s, the columns to select, as one argument:
               name,job or 'name, $3'
   STATEMENT   without -s, a whole select statement in one set of quotes
@@ -41,7 +42,15 @@ examples:
   datapy -s 'job, count(*)' people.csv -g job
   datapy -sa people.csv -q 'where age > 40 order by name'
   datapy 'select name, job from people.csv where age > 40'
-  cat people.csv | datapy -sa - -w '$2 > 40'
+  cat people.csv | datapy -sa -w '$2 > 40' | head
+
+Rows are read and written as they go, so a query that only picks columns and
+filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
+any size. Sorting, grouping and counting need every row first: those load
+the file into a temporary database on disk, not into memory.
+
+A column is treated as a number when every value in its first 1,000 rows is
+one. Use -t to keep a column as text.
 
 Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
@@ -50,6 +59,9 @@ text in single quotes:
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 """
+
+#: Output is flushed this often so that downstream commands see rows promptly.
+FLUSH_ROWS = 1000
 
 _CLAUSES = re.compile(r"\s*(where|order\s+by|group\s+by|having|limit)\s+\S", re.I)
 
@@ -139,6 +151,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="field delimiter for input and output, e.g. ';' or '\\t' (default ',')",
     )
     modifiers.add_argument(
+        "-t",
+        "--text",
+        metavar="COLUMNS",
+        action="append",
+        default=[],
+        help="keep these columns as text even if they look like numbers, "
+        "e.g. -t zip or -t 'zip, $4'",
+    )
+    modifiers.add_argument(
         "-H",
         "--no-header",
         action="store_true",
@@ -216,6 +237,8 @@ def build_statement(parser: argparse.ArgumentParser, args: argparse.Namespace) -
 
     names = ["FILE"] if args.all else ["COLUMNS", "FILE"]
     form = "-sa FILE" if args.all else "-s COLUMNS FILE"
+    if len(words) == len(names) - 1 and not sys.stdin.isatty():
+        words = words + ["-"]  # FILE left out and input is piped in
     if len(words) < len(names):
         parser.error(f"missing {names[len(words)]}: expected {form}")
     if len(words) > len(names):
@@ -250,19 +273,25 @@ def main(argv: list[str] | None = None) -> int:
 
     statement = build_statement(parser, args)
     delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
+    text = [name for value in args.text for name in value.split(",") if name.strip()]
+    writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")
     try:
-        result = query(statement, header=not args.no_header, delimiter=delimiter)
+        with stream(
+            statement, header=not args.no_header, delimiter=delimiter, text=text
+        ) as rows:
+            if not args.no_header:
+                writer.writerow(rows.columns)
+            for count, row in enumerate(rows, start=1):
+                writer.writerow(row)
+                if count % FLUSH_ROWS == 0:
+                    sys.stdout.flush()
+        sys.stdout.flush()
     except DatapyError as error:
+        sys.stdout.flush()
         print(f"datapy: error: {error}", file=sys.stderr)
         return 1
-
-    try:
-        writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")
-        if not args.no_header:
-            writer.writerow(result.columns)
-        writer.writerows(tuple(row) for row in result)
-        sys.stdout.flush()
     except BrokenPipeError:
-        # The reader went away (e.g. `datapy ... | head`); exit quietly.
+        # The reader went away (e.g. `datapy ... | head`): stop reading the
+        # file and exit quietly.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0

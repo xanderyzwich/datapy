@@ -63,3 +63,43 @@ def rewrite(statement: str, table: str, columns: list[str]) -> str:
         return match.group(0)
 
     return _TOKENS.sub(replace, statement)
+
+
+_QUOTED = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*\"""")
+_TRAILING_LIMIT = re.compile(r"\s+limit\s+(\d+)\s*$", re.IGNORECASE)
+
+# Any of these means a row's output can depend on other rows, so the whole
+# file has to be available. Unquoted column names that happen to match are
+# caught too, which only costs speed, never correctness.
+_NEEDS_EVERY_ROW = re.compile(
+    r"""\b(distinct|order|group|having|limit|offset|union|intersect|except|over
+    |window|join|natural|cross|with|values|rowid|oid|_rowid_)\b|--|/\*""",
+    re.IGNORECASE | re.VERBOSE,
+)
+
+#: Functions whose result depends only on the row they are given. A function
+#: that is not listed here is assumed to need every row.
+ROW_FUNCTIONS = frozenset(
+    """abs ceil ceiling char coalesce concat concat_ws date datetime exp floor
+    format glob hex ifnull iif instr julianday length like ln log log10 log2
+    lower ltrim mod nullif octet_length pow power printf quote replace round
+    rtrim sign sqrt strftime substr substring time timediff trim trunc typeof
+    unhex unicode unixepoch upper""".split()
+)
+
+
+def split_row_wise(sql: str):
+    """Split a trailing `limit N` off a statement that looks row-by-row.
+
+    Returns `(sql_without_limit, limit)` when nothing in the text of the
+    statement needs more than one row at a time, or `None` when it must be run
+    against the whole file. The caller still has to check which functions and
+    subqueries the statement uses.
+    """
+    limit = None
+    match = _TRAILING_LIMIT.search(sql)
+    if match:
+        sql, limit = sql[: match.start()], int(match.group(1))
+    if _NEEDS_EVERY_ROW.search(_QUOTED.sub('""', sql)):
+        return None
+    return sql, limit

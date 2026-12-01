@@ -121,7 +121,9 @@ def test_double_dash_ends_the_options(people, capsys):
         (["--bogus", "select 1"], "unrecognized arguments"),
     ],
 )
-def test_usage_errors_exit_2(people, capsys, argv, message):
+def test_usage_errors_exit_2(people, capsys, monkeypatch, argv, message):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     with pytest.raises(SystemExit) as exit_info:
         main(argv)
     assert exit_info.value.code == 2
@@ -161,6 +163,32 @@ def test_standard_input(capsys, monkeypatch):
     monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\nBob,7\n"))
     assert main(["-sa", "-", "-w", "$2 > 40"]) == 0
     assert capsys.readouterr().out == "name,age\nAnn,49\n"
+
+
+def test_file_can_be_left_out_when_input_is_piped(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\nBob,7\n"))
+    assert main(["-sa", "-w", "age > 40"]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\nBob,7\n"))
+    assert main(["-s", "name", "-o", "name desc"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\nname\nBob\nAnn\n"
+
+
+def test_text_flag_keeps_a_column_as_text(tmp_path, monkeypatch, capsys):
+    (tmp_path / "t.csv").write_text("id,n\n7,1\n10,2\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["-s", "id", "t.csv", "-o", "id"]) == 0
+    assert main(["-s", "id", "t.csv", "-o", "id", "-t", "id, $2"]) == 0
+    assert capsys.readouterr().out == "id\n7\n10\nid\n10\n7\n"
+
+
+def test_rows_before_an_error_are_still_written(tmp_path, monkeypatch, capsys):
+    lines = ["a,b"] + ["1,2"] * 1500 + ["1,2,3"]
+    (tmp_path / "t.csv").write_text("\n".join(lines) + "\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["-sa", "t.csv"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.count("\n") == 1501
+    assert "line 1502 has 3 fields" in captured.err
 
 
 def test_empty_standard_input(capsys, monkeypatch):

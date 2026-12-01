@@ -36,6 +36,7 @@ With -s. Each takes one value, and they can be in any order.
 | `-a`, `--all` | With -s, select all columns, so COLUMNS is left out |
 | `-f`, `--file` | Query a data file directly (the default, and the only mode so far) |
 | `-d CHAR`, `--delimiter CHAR` | Field delimiter for input and output, e.g. ';' or '\t' (default ',') |
+| `-t COLUMNS`, `--text COLUMNS` | Keep these columns as text even if they look like numbers, e.g. -t zip or -t 'zip, $4' |
 | `-H`, `--no-header` | The first line is data; refer to columns as $1, $2... |
 
 ## Other
@@ -49,7 +50,8 @@ With -s. Each takes one value, and they can be in any order.
 
 ```
 arguments:
-  FILE        the data file to query, or - for standard input
+  FILE        the data file to query. Leave it out, or use -, to read
+              standard input
   COLUMNS     with -s, the columns to select, as one argument:
               name,job or 'name, $3'
   STATEMENT   without -s, a whole select statement in one set of quotes
@@ -61,7 +63,15 @@ examples:
   datapy -s 'job, count(*)' people.csv -g job
   datapy -sa people.csv -q 'where age > 40 order by name'
   datapy 'select name, job from people.csv where age > 40'
-  cat people.csv | datapy -sa - -w '$2 > 40'
+  cat people.csv | datapy -sa -w '$2 > 40' | head
+
+Rows are read and written as they go, so a query that only picks columns and
+filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
+any size. Sorting, grouping and counting need every row first: those load
+the file into a temporary database on disk, not into memory.
+
+A column is treated as a number when every value in its first 1,000 rows is
+one. Use -t to keep a column as text.
 
 Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
