@@ -7,7 +7,7 @@ name = "datapy"
 dynamic = ["version"]
 description = "An intuitive lightweight file based database and query tool."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "Corey McCarty", email = "corey@mccarty.dev" }]
@@ -24,7 +24,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest", "build", "black>=26,<27; python_version >= '3.10'"]
+dev = ["pytest", "build", "black>=26,<27"]
 
 [project.scripts]
 datapy = "datapy.cli:main"
@@ -42,7 +42,7 @@ packages = ["datapy"]
 version = { attr = "datapy.__version__" }
 
 [tool.black]
-target-version = ["py39"]
+target-version = ["py310"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

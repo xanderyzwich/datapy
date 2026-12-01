@@ -31,5 +31,5 @@ The first working release. Version 0.1 on PyPI was an empty placeholder.
 
 ### Changed
 
-- Packaging moved from `setup.py` to `pyproject.toml`. Python 3.9 or newer is
+- Packaging moved from `setup.py` to `pyproject.toml`. Python 3.10 or newer is
   required. There are still no runtime dependencies.

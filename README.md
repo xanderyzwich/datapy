@@ -11,7 +11,7 @@ An intuitive lightweight file based database and query tool.
 
 ## Installation
 
-Datapy needs Python 3.9 or newer.
+Datapy needs Python 3.10 or newer.
 
 ```sh
 pip install datapy
