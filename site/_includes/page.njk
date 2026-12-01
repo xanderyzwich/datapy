@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% if page.url == "/" %}datapy{% else %}{{ title }} · datapy{% endif %}</title>
+    <meta name="description" content="Query csv files with SQL from the command line or Python, without setting up a database.">
+    <link rel="stylesheet" href="{{ '/assets/site.css' | url }}">
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="{{ '/' | url }}">datapy</a>
+      <nav aria-label="Pages">
+        {%- for item in navigation %}
+        <a href="{{ item.url | url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.nav }}</a>
+        {%- endfor %}
+      </nav>
+    </header>
+    <main>
+      {{ content | safe }}
+    </main>
+    <footer>
+      <a href="{{ repository }}/blob/master/{{ source }}">Edit this page on GitHub</a>
+      · <a href="https://pypi.org/project/datapy/">PyPI</a>
+      · Apache 2.0
+    </footer>
+  </body>
+</html>

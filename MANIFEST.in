@@ -4,3 +4,4 @@ exclude AGENTS.md CONTRIBUTING.md CHANGELOG.md .pre-commit-config.yaml .gitignor
 prune .github
 prune docs
 prune tools
+prune site
