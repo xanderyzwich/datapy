@@ -15,6 +15,8 @@ const LINKS = {
   repository: REPOSITORY,
   pypi: "https://pypi.org/project/datapy/",
   home: "https://coreydmccarty.dev/",
+  // The main site's theme tokens, loaded over this site's own copy of them.
+  theme: process.env.SITE_THEME_URL || "https://coreydmccarty.dev/css/theme.css",
 };
 const PATH_PREFIX = process.env.SITE_PATH_PREFIX || "/datapy/";
 

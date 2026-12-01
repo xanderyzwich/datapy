@@ -1,6 +1,12 @@
 /* The datapy docs share the amber-phosphor terminal theme of
-   coreydmccarty.dev. The tokens below are the same values as that site's
-   stylesheet; change them in both places together. */
+   coreydmccarty.dev.
+
+   The tokens in @theme below are the fallback. The layout also loads the main
+   site's theme.css, which may set any of these same custom properties on
+   :root; because Tailwind puts its own copies in a cascade layer, the main
+   site's values win whenever that file loads, and these apply when it does
+   not. So the names here are a contract with the main site: rename a token
+   in both places or not at all. */
 @import "tailwindcss";
 @source "../_includes";
 

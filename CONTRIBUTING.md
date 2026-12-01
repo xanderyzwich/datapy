@@ -132,8 +132,19 @@ To add a page, write the markdown in `docs/` and list it in `PAGES` in
 
 The site is styled with [Tailwind CSS](https://tailwindcss.com/) and shares
 the amber terminal theme of [coreydmccarty.dev](https://coreydmccarty.dev/).
-The colours and font are theme tokens at the top of `site/styles/site.css`;
-the layout in `site/_includes/page.njk` uses Tailwind classes, and the
+The colours and font are theme tokens at the top of `site/styles/site.css`.
+Those are a fallback: every page also loads the main site's
+`https://coreydmccarty.dev/css/theme.css`, and any token that file sets on
+`:root` replaces the local value, so a theme change on the main site reaches
+these docs without a rebuild. If that file is missing or unreachable, the
+local values apply. The token names (`--color-night`, `--color-raised`,
+`--color-inset`, `--color-edge`, `--color-fg`, `--color-muted`,
+`--color-amber`, `--color-amber-dim`, `--color-cyan`, `--color-green`,
+`--font-mono`) are therefore shared with the main site and must not be
+renamed on one side only. To preview against a different theme file, set
+`SITE_THEME_URL` before `npm run serve`.
+
+The layout in `site/_includes/page.njk` uses Tailwind classes, and the
 rendered markdown is styled by the `.prose` rules in the stylesheet. The
 header and footer link to the repository, the PyPI page and the main site;
 those addresses are `LINKS` in `site/eleventy.config.js`.
