@@ -33,10 +33,10 @@ Ann,49,engineer
 Bob,7,student
 ```
 
-Narrow it down by adding the rest of the statement, in one set of quotes:
+Narrow it down and sort it with `-w` (where) and `-o` (order):
 
 ```sh
-$ datapy -sa people.csv 'where age > 40 order by name'
+$ datapy -sa people.csv -w 'age > 40' -o name
 name,age,job
 Ann,49,engineer
 ```
@@ -45,47 +45,56 @@ Choose columns with `-s`, by header name or by position (`$1` is the first
 column):
 
 ```sh
-$ datapy -s name,job people.csv 'where age > 40'
+$ datapy -s name,job people.csv -w 'age > 40'
 name,job
 Ann,engineer
 
-$ datapy -s '$1' people.csv 'where $2 < 18'
+$ datapy -s '$1' people.csv -w '$2 < 18'
 name
 Bob
 ```
 
-Or pass a whole statement as one quoted argument:
+### Building a query from flags
+
+```
+datapy -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
+datapy -s COLUMNS FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
+```
+
+| Flag | Meaning | Example |
+|---|---|---|
+| `-s`, `--select` | choose columns | `-s name,job` |
+| `-a`, `--all` | with `-s`, all columns | `-sa` |
+| `-w`, `--where` | only rows matching a condition | `-w 'age > 40'` |
+| `-o`, `--order` | sort | `-o name`, `-o 'age desc'` |
+| `-g`, `--group` | one row per distinct value | `-s 'job, count(*)' -g job` |
+| `-l`, `--limit` | at most this many rows | `-l 10` |
+
+Each flag is followed by its value, and the flags can come in any order.
+Repeat `-w` to require several conditions.
+
+Put each value in single quotes. Without them the shell treats `>` and `<` as
+redirects and expands `*` and `$1` before datapy sees them. Use double quotes
+when the value contains text in single quotes:
 
 ```sh
-$ datapy 'select name, job from people.csv where age > 40'
-name,job
-Ann,engineer
+datapy -sa people.csv -w "name = 'Ann'"
 ```
 
-### The three forms
-
-```
-datapy -sa FILE ['CLAUSES']
-datapy -s COLUMNS FILE ['CLAUSES']
-datapy 'STATEMENT'
-```
-
-`CLAUSES` is everything after the file (`where`, `order by`, `group by`,
-`having`, `limit`) and must be a single quoted argument. The quotes matter:
-without them the shell treats `>` and `<` as redirects and expands `*` and
-`$1` before datapy sees them. Single quotes are safest. Use double quotes when
-the clause contains a text value:
+Use `-` as the file name to read standard input:
 
 ```sh
-datapy -sa people.csv "where name = 'Ann'"
+cat people.csv | datapy -sa - -w 'age > 40'
 ```
 
-Flags follow the `tar` pattern: `-s` is the operation and `-a` modifies it, so
-`-sa`, `-as` and `--select --all` are the same. Use `-` as the file name to
-read standard input:
+### If you know SQL
+
+`-q` takes everything from `where` to the end as one string, in place of
+`-w`, `-g`, `-o` and `-l`. Or pass a whole statement as a single argument:
 
 ```sh
-cat people.csv | datapy -sa - 'where age > 40'
+datapy -sa people.csv -q 'where age > 40 order by name limit 5'
+datapy 'select name, job from people.csv where age > 40'
 ```
 
 `datapy --help` lists every flag, as does the

@@ -60,10 +60,13 @@ modifiers that combine with it (`-sa`). A new operation gets its own letter; a
 new option that changes how an operation behaves is a modifier. Every flag has
 a long form.
 
-Arguments are positional and each is one shell argument: the file is always
-its own argument, and anything containing SQL (`COLUMNS`, `CLAUSES`, a whole
-`STATEMENT`) is a single quoted string. Datapy never stitches loose words into
-SQL, so the shell cannot reinterpret `>`, `*` or `$1` halfway through a query.
+The file is always its own argument. Each part of a query is its own flag
+followed by one value (`-w 'age > 40'`), and those flags work in any order, so
+someone who does not know SQL never has to get clause order right. Anything
+containing SQL is a single quoted string; datapy never stitches loose words
+into SQL, so the shell cannot reinterpret `>`, `*` or `$1` halfway through a
+query. `-q` and the whole-statement form are the escape hatches for SQL the
+flags do not cover.
 
 Results go to standard output and errors to standard error. Exit status 1
 means the query or file was invalid, 2 means the command itself was used

@@ -5,9 +5,10 @@
 Query a delimited data file with SQL.
 
 ```
-datapy -sa [options] FILE ['CLAUSES']
-       datapy -s [options] COLUMNS FILE ['CLAUSES']
-       datapy [options] 'STATEMENT'
+datapy -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
+datapy -s COLUMNS FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
+datapy -sa FILE -q 'CLAUSES'
+datapy 'STATEMENT'
 ```
 
 ## Operations
@@ -15,6 +16,18 @@ datapy -sa [options] FILE ['CLAUSES']
 | Flag | Meaning |
 |---|---|
 | `-s`, `--select` | Select COLUMNS from FILE |
+
+## Clauses
+
+With -s. Each takes one value, and they can be in any order.
+
+| Flag | Meaning |
+|---|---|
+| `-w CONDITION`, `--where CONDITION` | Only rows matching CONDITION, e.g. -w 'age > 40'. Repeat it to require every condition |
+| `-g COLUMNS`, `--group COLUMNS` | One row per distinct value of COLUMNS, for use with count(*), sum() and the like |
+| `-o COLUMNS`, `--order COLUMNS` | Sort by COLUMNS, e.g. -o name or -o 'age desc' |
+| `-l COUNT`, `--limit COUNT` | Return at most COUNT rows |
+| `-q CLAUSES`, `--query CLAUSES` | Everything from 'where' to the end as one SQL string, instead of -w, -g, -o and -l |
 
 ## Modifiers
 
@@ -39,21 +52,21 @@ arguments:
   FILE        the data file to query, or - for standard input
   COLUMNS     with -s, the columns to select, as one argument:
               name,job or 'name, $3'
-  CLAUSES     with -s, the rest of the statement in one set of quotes:
-              'where age > 40 order by age'
   STATEMENT   without -s, a whole select statement in one set of quotes
 
 examples:
   datapy -sa people.csv
-  datapy -sa people.csv 'where age > 40 order by age'
-  datapy -s name,job people.csv 'where age > 40'
+  datapy -sa people.csv -w 'age > 40' -o name
+  datapy -sa people.csv -o 'age desc' -l 10
+  datapy -s 'job, count(*)' people.csv -g job
+  datapy -sa people.csv -q 'where age > 40 order by name'
   datapy 'select name, job from people.csv where age > 40'
-  cat people.csv | datapy -sa - 'where $2 > 40'
+  cat people.csv | datapy -sa - -w '$2 > 40'
 
-CLAUSES is everything after the file, in one set of quotes. Without the
-quotes the shell treats > and < as redirects and expands * and $1. Use
-double quotes when the clause contains a text value:
-  datapy -sa people.csv "where name = 'Ann'"
+Put each value in single quotes. Without them the shell treats > and < as
+redirects and expands * and $1. Use double quotes when the value contains
+text in single quotes:
+  datapy -sa people.csv -w "name = 'Ann'"
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 ```

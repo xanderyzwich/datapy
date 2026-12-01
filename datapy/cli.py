@@ -1,12 +1,13 @@
 """
 Command line entry point: query a data file without setting up a database.
 
-    datapy -sa people.csv 'where age > 40 order by age'
-    datapy -s name,job people.csv 'where age > 40'
+    datapy -sa people.csv -w 'age > 40' -o name
+    datapy -s name,job people.csv -w 'age > 40'
     datapy 'select name, $3 from people.csv where age > 40'
 
 Flags follow the `tar` pattern: one operation flag (`-s` to select) plus
 modifier flags that can be combined with it (`-sa` to select all columns).
+Each part of the query is its own flag followed by its value, in any order.
 This module uses only the public `datapy` API.
 """
 
@@ -21,35 +22,36 @@ import sys
 from datapy import DatapyError, __version__, query
 
 USAGE = """\
-%(prog)s -sa [options] FILE ['CLAUSES']
-       %(prog)s -s [options] COLUMNS FILE ['CLAUSES']
-       %(prog)s [options] 'STATEMENT'"""
+%(prog)s -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
+       %(prog)s -s COLUMNS FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
+       %(prog)s -sa FILE -q 'CLAUSES'
+       %(prog)s 'STATEMENT'"""
 
 EPILOG = """\
 arguments:
   FILE        the data file to query, or - for standard input
   COLUMNS     with -s, the columns to select, as one argument:
               name,job or 'name, $3'
-  CLAUSES     with -s, the rest of the statement in one set of quotes:
-              'where age > 40 order by age'
   STATEMENT   without -s, a whole select statement in one set of quotes
 
 examples:
   datapy -sa people.csv
-  datapy -sa people.csv 'where age > 40 order by age'
-  datapy -s name,job people.csv 'where age > 40'
+  datapy -sa people.csv -w 'age > 40' -o name
+  datapy -sa people.csv -o 'age desc' -l 10
+  datapy -s 'job, count(*)' people.csv -g job
+  datapy -sa people.csv -q 'where age > 40 order by name'
   datapy 'select name, job from people.csv where age > 40'
-  cat people.csv | datapy -sa - 'where $2 > 40'
+  cat people.csv | datapy -sa - -w '$2 > 40'
 
-CLAUSES is everything after the file, in one set of quotes. Without the
-quotes the shell treats > and < as redirects and expands * and $1. Use
-double quotes when the clause contains a text value:
-  datapy -sa people.csv "where name = 'Ann'"
+Put each value in single quotes. Without them the shell treats > and < as
+redirects and expands * and $1. Use double quotes when the value contains
+text in single quotes:
+  datapy -sa people.csv -w "name = 'Ann'"
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 """
 
-_CLAUSE = re.compile(r"\s*(where|order\s+by|group\s+by|having|limit)\s+\S", re.I)
+_CLAUSES = re.compile(r"\s*(where|order\s+by|group\s+by|having|limit)\s+\S", re.I)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,6 +71,51 @@ def build_parser() -> argparse.ArgumentParser:
         "--select",
         action="store_true",
         help="select COLUMNS from FILE",
+    )
+
+    clauses = parser.add_argument_group(
+        "clauses", "With -s. Each takes one value, and they can be in any order."
+    )
+    clauses.add_argument(
+        "-w",
+        "--where",
+        metavar="CONDITION",
+        action="append",
+        default=[],
+        help="only rows matching CONDITION, e.g. -w 'age > 40'. "
+        "Repeat it to require every condition",
+    )
+    clauses.add_argument(
+        "-g",
+        "--group",
+        metavar="COLUMNS",
+        action="append",
+        default=[],
+        help="one row per distinct value of COLUMNS, for use with count(*), "
+        "sum() and the like",
+    )
+    clauses.add_argument(
+        "-o",
+        "--order",
+        metavar="COLUMNS",
+        action="append",
+        default=[],
+        help="sort by COLUMNS, e.g. -o name or -o 'age desc'",
+    )
+    clauses.add_argument(
+        "-l",
+        "--limit",
+        metavar="COUNT",
+        type=int,
+        help="return at most COUNT rows",
+    )
+    clauses.add_argument(
+        "-q",
+        "--query",
+        dest="clauses",
+        metavar="CLAUSES",
+        help="everything from 'where' to the end as one SQL string, "
+        "instead of -w, -g, -o and -l",
     )
 
     modifiers = parser.add_argument_group("modifiers")
@@ -112,13 +159,55 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _without_keyword(value: str, keyword: str) -> str:
+    """Accept `-w 'where age > 40'` as well as `-w 'age > 40'`."""
+    return re.sub(rf"^\s*{keyword}\s+", "", value, flags=re.I).strip()
+
+
+def build_clauses(parser: argparse.ArgumentParser, args: argparse.Namespace) -> str:
+    """Assemble the clause flags in SQL order, whatever order they were given in."""
+    flags_used = args.where or args.group or args.order or args.limit is not None
+    if args.clauses is not None:
+        if flags_used:
+            parser.error("-q/--query replaces -w, -g, -o and -l: use one or the other")
+        if not _CLAUSES.match(args.clauses):
+            parser.error(
+                "-q/--query must start with where, order by, group by, having "
+                f"or limit, got {args.clauses!r}"
+            )
+        return args.clauses.strip()
+
+    where = [_without_keyword(value, "where") for value in args.where]
+    group = [_without_keyword(value, r"group\s+by") for value in args.group]
+    order = [_without_keyword(value, r"order\s+by") for value in args.order]
+    for flag, values in (("-w", where), ("-g", group), ("-o", order)):
+        if any(not value for value in values):
+            parser.error(f"{flag} needs a value")
+    if args.limit is not None and args.limit < 0:
+        parser.error("-l/--limit cannot be negative")
+
+    parts = []
+    if where:
+        parts.append("where " + " and ".join(f"({value})" for value in where))
+    if group:
+        parts.append("group by " + ", ".join(group))
+    if order:
+        parts.append("order by " + ", ".join(order))
+    if args.limit is not None:
+        parts.append(f"limit {args.limit}")
+    return " ".join(parts)
+
+
 def build_statement(parser: argparse.ArgumentParser, args: argparse.Namespace) -> str:
-    """Turn the operation flags and arguments into one statement."""
+    """Turn the flags and arguments into one statement."""
     words = args.query
     if args.all and not args.select:
         parser.error("-a/--all needs -s/--select (use -sa)")
+    clauses = build_clauses(parser, args)
 
     if not args.select:
+        if clauses:
+            parser.error("-w, -g, -o, -l and -q need -s/--select")
         if len(words) != 1:
             parser.error(
                 "a statement must be one argument: put it in quotes, " "or use -s / -sa"
@@ -126,27 +215,21 @@ def build_statement(parser: argparse.ArgumentParser, args: argparse.Namespace) -
         return words[0]
 
     names = ["FILE"] if args.all else ["COLUMNS", "FILE"]
-    form = "-sa FILE ['CLAUSES']" if args.all else "-s COLUMNS FILE ['CLAUSES']"
+    form = "-sa FILE" if args.all else "-s COLUMNS FILE"
     if len(words) < len(names):
         parser.error(f"missing {names[len(words)]}: expected {form}")
-    if len(words) > len(names) + 1:
+    if len(words) > len(names):
         parser.error(
-            f"too many arguments: expected {form}, with everything after "
-            "FILE in one set of quotes"
+            f"unexpected argument {words[len(names)]!r}: expected {form}, then "
+            "-w, -g, -o, -l or -q for the rest of the query"
         )
 
     columns = "*" if args.all else words[0].strip()
-    file = words[len(names) - 1]
-    clauses = words[len(names)].strip() if len(words) > len(names) else ""
+    file = words[-1]
     if not columns:
         parser.error("COLUMNS is empty")
     if '"' in file:
         parser.error('FILE cannot contain a double quote (")')
-    if clauses and not _CLAUSE.match(clauses):
-        parser.error(
-            f"CLAUSES must start with where, order by, group by, having or limit, "
-            f"got {clauses!r}"
-        )
     return f'select {columns} from "{file}" {clauses}'.rstrip()
 
 
@@ -154,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit status."""
     parser = build_parser()
     argv = sys.argv[1:] if argv is None else list(argv)
+    if not argv:
+        parser.print_help(sys.stderr)
+        return 2
     # Everything after "--" is an argument, even if it starts with a dash.
     literal = []
     if "--" in argv:
@@ -161,9 +247,6 @@ def main(argv: list[str] | None = None) -> int:
         argv, literal = argv[:split], argv[split + 1 :]
     args = parser.parse_intermixed_args(argv)
     args.query += literal
-    if not args.query:
-        parser.print_help(sys.stderr)
-        return 2
 
     statement = build_statement(parser, args)
     delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
