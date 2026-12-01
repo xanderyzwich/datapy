@@ -13,7 +13,7 @@ import os
 import sys
 
 from datapy import __version__
-from datapy.engine import DatapyError, query
+from datapy import DatapyError, query
 
 EPILOG = """\
 Quote the query so the shell does not expand * or $1:
