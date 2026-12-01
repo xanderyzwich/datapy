@@ -26,6 +26,9 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest", "build"]
 
+[project.scripts]
+datapy = "datapy.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/xanderyzwich/datapy"
 Issues = "https://github.com/xanderyzwich/datapy/issues"

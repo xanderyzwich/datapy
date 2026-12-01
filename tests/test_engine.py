@@ -1,0 +1,125 @@
+import pytest
+
+from datapy import DatapyError, query
+
+PEOPLE = """name, age, job, zip
+Ann, 49, engineer, 01234
+Bob, 7, student, 30301
+Cy, 101, retired, 99501
+"""
+
+
+@pytest.fixture
+def people(tmp_path):
+    path = tmp_path / "people.csv"
+    path.write_text(PEOPLE)
+    return str(path)
+
+
+def rows(result):
+    return [tuple(row) for row in result]
+
+
+def test_select_all(people):
+    result = query(f"select * from {people}")
+    assert result.columns == ["name", "age", "job", "zip"]
+    assert len(result) == 3
+    assert rows(result)[0] == ("Ann", 49, "engineer", "01234")
+
+
+def test_select_columns_by_name(people):
+    result = query(f"select name, job from {people} where name = 'Bob'")
+    assert rows(result) == [("Bob", "student")]
+
+
+def test_select_columns_by_position(people):
+    result = query(f"select $2, $1 from {people} where $1 = 'Ann'")
+    assert result.columns == ["age", "name"]
+    assert rows(result) == [(49, "Ann")]
+
+
+def test_numbers_compare_as_numbers(people):
+    # As text, '7' > '49' and '101' < '49'.
+    result = query(f"select name from {people} where age > 40 order by age")
+    assert rows(result) == [("Ann",), ("Cy",)]
+
+
+def test_leading_zeros_stay_text(people):
+    assert rows(query(f"select zip from {people} where name = 'Ann'")) == [("01234",)]
+
+
+def test_rows_are_addressable_by_name(people):
+    row = query(f"select * from {people} limit 1").rows[0]
+    assert row["name"] == row[0] == "Ann"
+
+
+def test_keywords_are_case_insensitive(people):
+    assert len(query(f"SELECT name FROM {people} WHERE age < 50;")) == 2
+
+
+def test_no_header(people):
+    result = query(f"select $1 from {people} where $2 = '7'", header=False)
+    assert result.columns == ["$1"]
+    assert rows(result) == [("Bob",)]
+
+
+def test_delimiter_and_quoted_file_name(tmp_path):
+    path = tmp_path / "my data.txt"
+    path.write_text("a|b\n1|x\n2.5|y\n")
+    result = query(f'select a from "{path}" where b = \'y\'', delimiter="|")
+    assert rows(result) == [(2.5,)]
+
+
+def test_dollar_and_from_inside_strings_are_left_alone(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("note\ncosts $1 from me\n")
+    result = query(f"select note from {path} where note = 'costs $1 from me'")
+    assert len(result) == 1
+
+
+def test_missing_and_empty_fields(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,\n2\n3,4\n")
+    assert rows(query(f"select a from {path} where b is null order by a")) == [(1,), (2,)]
+
+
+@pytest.mark.parametrize(
+    "statement, message",
+    [
+        ("", "no query"),
+        ("select 1", "no file found"),
+        ("select * from missing.csv", "cannot read missing.csv"),
+        ("select * from {p} where $9 = 1", "out of range"),
+        ("select nope from {p}", "no such column"),
+        ("select * from {p}, other.csv", "only one file"),
+        ("select * from {p} where age in (select age from other.csv)", "only one file"),
+        ("delete from {p}", "only select statements"),
+        ("select * from {p}; select * from {p}", "one statement"),
+    ],
+)
+def test_errors(people, statement, message):
+    with pytest.raises(DatapyError, match=message):
+        query(statement.replace("{p}", people))
+
+
+def test_query_cannot_write_files(people, tmp_path):
+    target = tmp_path / "out.db"
+    with pytest.raises(DatapyError):
+        query(f"vacuum into '{target}' -- from {people}")
+    with pytest.raises(DatapyError):
+        query(f"attach '{target}' as other -- from {people}")
+    assert not target.exists()
+
+
+def test_too_many_fields(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,2,3\n")
+    with pytest.raises(DatapyError, match="row 2 has 3 fields"):
+        query(f"select * from {path}")
+
+
+def test_duplicate_header(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a,A\n1,2\n")
+    with pytest.raises(DatapyError, match="more than one column"):
+        query(f"select * from {path}")
