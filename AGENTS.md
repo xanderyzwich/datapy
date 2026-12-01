@@ -66,6 +66,25 @@ Do not reopen these without the maintainer asking.
 - **Speed is secondary to predictability**, but measure before and after any
   change to the read or query path with `python tools/benchmark.py`.
 
+### Versions and releases
+
+- **Versions are `MAJOR.MINOR.PATCH`**, no suffixes, raised one step at a
+  time. The only place the version is written is `__version__` in
+  `datapy/__init__.py`.
+- **One long-lived branch, `master`.** No release branch and no Pages branch.
+- **Each deploy target deploys only when its own files change.** A merge that
+  changes the package publishes to PyPI; a merge that changes the docs
+  redeploys the site; anything else deploys nothing. The path lists are in
+  `tools/ci.py` and mirrored in `.github/labeler.yml`: change both together.
+- **A pull request that changes the package must raise the version** and add
+  a `CHANGELOG.md` section for it; a check on the pull request enforces this.
+- **PyPI gets exactly the wheel the checks built and tested**, through
+  trusted publishing. No API tokens, and no publishing from a laptop.
+- **There is no TestPyPI step.** The name `datapy` on TestPyPI belongs to
+  someone else.
+- **The site is rendered from the markdown in the repository.** Never write
+  content inside `site/`; it holds only the Eleventy config, layout and CSS.
+
 ## Process for every change
 
 1. Work on a feature branch, never on `master`.
@@ -74,7 +93,10 @@ Do not reopen these without the maintainer asking.
 4. Run `pytest`. It also checks formatting, that the generated docs are
    current, and that the examples in `docs/` still produce the output shown.
 5. Add a line to `CHANGELOG.md` for anything a user would notice.
-6. One distinct change per commit, with a message that says why.
+6. If anything under `datapy/`, or `pyproject.toml`, changed, the version must
+   go up. Propose patch, minor or major to the maintainer and let them choose;
+   see "Versions" in CONTRIBUTING.md.
+7. One distinct change per commit, with a message that says why.
 
 ### Documentation
 
@@ -97,9 +119,10 @@ Do not reopen these without the maintainer asking.
 - **Do not push, open pull requests, tag, or publish.** The maintainer does
   every remote write and every release. Releases go to PyPI only through
   `.github/workflows/ci.yml`.
-- **Do not change the version** unless asked.
-- **This file is not shipped.** `AGENTS.md`, `docs/`, `tools/` and `.github/`
-  stay out of the built package; `MANIFEST.in` enforces that. Keep it that way
+- **Do not pick a version number yourself.** A package change needs a bump,
+  but the maintainer decides which one.
+- **This file is not shipped.** `AGENTS.md`, `docs/`, `tools/`, `site/` and
+  `.github/` stay out of the built package; `MANIFEST.in` enforces that. Keep it that way
   if the packaging changes.
 - **Update this file** when the maintainer makes a new decision of the kind
   listed above, in the same commit as the change that implements it.

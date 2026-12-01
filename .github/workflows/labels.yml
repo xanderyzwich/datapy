@@ -1,0 +1,20 @@
+# Labels a pull request by what it touches, using .github/labeler.yml.
+# pull_request_target lets this label pull requests from forks; it is safe
+# because the job never checks out or runs the pull request's code.
+name: Labels
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    name: Label by changed files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/labeler@v7
+        with:
+          sync-labels: true

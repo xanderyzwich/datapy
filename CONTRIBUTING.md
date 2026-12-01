@@ -40,6 +40,9 @@ decisions that are settled and the process to follow.
 | `docs/` | markdown documentation |
 | `tools/gendocs.py` | builds the generated docs |
 | `tools/benchmark.py` | times datapy against awk on a large generated file |
+| `tools/ci.py` | the rules the workflows apply: what a change deploys, which version may follow |
+| `site/` | Eleventy project that renders the markdown as the documentation site |
+| `.github/workflows/` | pull request checks, and publishing on merge |
 
 Two rules, both enforced by `tests/test_entry_points.py`:
 
@@ -76,16 +79,71 @@ Results go to standard output and errors to standard error. Exit status 1
 means the query or file was invalid, 2 means the command itself was used
 wrongly.
 
-## Releasing
+## Versions
 
-Releases are published by `.github/workflows/ci.yml`, never from a laptop, so
-nothing reaches PyPI without passing the formatting, docs and test checks.
+Versions are `MAJOR.MINOR.PATCH`, with no suffixes:
 
-1. Set `__version__` in `datapy/__init__.py` and date the entry in
-   `CHANGELOG.md`.
-2. Merge to `master`.
-3. Publish a GitHub release whose tag is `v` plus the version, e.g. `v0.2.0`.
+- **patch** (`0.2.0` to `0.2.1`): a fix that changes no documented behaviour;
+- **minor** (`0.2.1` to `0.3.0`): something new that does not break existing
+  commands or scripts;
+- **major** (`0.3.0` to `1.0.0`): a change that can break them.
 
-The workflow uses PyPI trusted publishing, which needs a one-time setup: on
-PyPI, add this repository and the `ci.yml` workflow as a trusted publisher for
-the `datapy` project, with the environment name `pypi`.
+The version lives in one place, `__version__` in `datapy/__init__.py`, and
+moves one step at a time.
+
+## What happens to a pull request
+
+There is one long-lived branch, `master`. Work happens on a short-lived
+branch and reaches `master` through a pull request.
+
+When a pull request is opened or updated:
+
+| Check | Runs when | What it does |
+|---|---|---|
+| Checks | always | black, the generated docs check, the tests on every supported Python, and a build of the package whose wheel is installed and tested |
+| Version is raised | the package changed | fails unless the version went up by one step, is not on PyPI yet, and has a section in `CHANGELOG.md` |
+| Site | docs or site changed | builds the documentation site |
+| Labels | always | labels the pull request by what it touches; `release` means merging it will publish to PyPI, `site` that it will redeploy the docs |
+
+When it is merged:
+
+| What changed | What happens |
+|---|---|
+| the package: `datapy/`, `pyproject.toml`, `MANIFEST.in`, `LICENSE.txt` | the wheel built and tested by the checks is published to PyPI, and a `vX.Y.Z` tag and GitHub release are created |
+| the docs: `docs/`, `site/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md` | the site is rebuilt and deployed to GitHub Pages |
+| anything else: tests, tools, workflows | the checks run and nothing is deployed |
+
+So a pull request that changes the package must raise the version, and a
+docs-only pull request neither needs a version nor publishes anything. The
+path lists live in `tools/ci.py` (and are mirrored in `.github/labeler.yml`);
+`python tools/ci.py changes master HEAD` shows what a branch would trigger.
+
+If a publish or deploy fails part-way, run the **Main** workflow by hand from
+the Actions tab: it publishes the current version if PyPI does not have it
+yet, and redeploys the site.
+
+## The documentation site
+
+`site/` holds a small [Eleventy](https://www.11ty.dev/) project that renders
+the markdown already in the repository: `README.md`, `docs/*.md`,
+`CHANGELOG.md` and this file. Nothing is written separately for the site.
+To add a page, write the markdown in `docs/` and list it in `PAGES` in
+`site/eleventy.config.js`.
+
+```sh
+cd site
+npm ci
+npm run serve
+```
+
+## One-time repository setup
+
+These are settings on GitHub and PyPI, not files in the repository:
+
+1. **PyPI**: on the `datapy` project, add a trusted publisher for this
+   repository with workflow `main.yml` and environment `pypi`.
+2. **GitHub environments**: create `pypi` (add yourself as a required reviewer
+   to approve each upload). `github-pages` is created automatically.
+3. **GitHub Pages**: set the source to "GitHub Actions".
+4. **Branch protection** on `master`: require a pull request, and require the
+   checks to pass, including "Version is raised".

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0
 
 The first working release. Version 0.1 on PyPI was an empty placeholder.
 
