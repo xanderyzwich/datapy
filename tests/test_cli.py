@@ -19,7 +19,9 @@ def test_query_as_one_argument(people, capsys):
 
 
 def test_query_as_separate_words(people, capsys):
-    assert main(["select", "$2", "from", "people.csv", "where", "$1", "=", "'Bob'"]) == 0
+    assert (
+        main(["select", "$2", "from", "people.csv", "where", "$1", "=", "'Bob'"]) == 0
+    )
     assert capsys.readouterr().out == "age\n7\n"
 
 
@@ -60,7 +62,8 @@ def test_no_query_prints_help(capsys):
 def test_python_dash_m(people):
     done = subprocess.run(
         [sys.executable, "-m", "datapy", "-a", "from", "people.csv"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     assert done.returncode == 0
     assert done.stdout == "name,age\nAnn,49\nBob,7\n"

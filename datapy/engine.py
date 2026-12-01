@@ -10,6 +10,7 @@ against it. Nothing is ever written back to disk.
 ``query()`` does the same for a single statement, opening the file named in its
 ``from`` clause.
 """
+
 from __future__ import annotations
 
 import csv
@@ -114,7 +115,9 @@ class DataFile:
         statement = _clean(statement)
         for name in _find_files(statement):
             if not self._is_named(name):
-                raise DatapyError(f"the query names {name}, but the open file is {self.path}")
+                raise DatapyError(
+                    f"the query names {name}, but the open file is {self.path}"
+                )
         sql = _rewrite(statement, self.path, self.columns)
         try:
             cursor = self._conn.execute(sql)
@@ -125,10 +128,11 @@ class DataFile:
 
     def _is_named(self, name: str) -> bool:
         file_name = os.path.basename(self.path)
-        return (
-            name in (self.path, file_name, os.path.splitext(file_name)[0])
-            or os.path.abspath(name) == os.path.abspath(self.path)
-        )
+        return name in (
+            self.path,
+            file_name,
+            os.path.splitext(file_name)[0],
+        ) or os.path.abspath(name) == os.path.abspath(self.path)
 
 
 def query(statement: str, *, header: bool = True, delimiter: str = ",") -> Result:
@@ -136,7 +140,9 @@ def query(statement: str, *, header: bool = True, delimiter: str = ",") -> Resul
     statement = _clean(statement)
     files = _find_files(statement)
     if len(files) > 1:
-        raise DatapyError("only one file can be queried at a time, found: " + ", ".join(sorted(files)))
+        raise DatapyError(
+            "only one file can be queried at a time, found: " + ", ".join(sorted(files))
+        )
     with DataFile(files.pop(), header=header, delimiter=delimiter) as data:
         return data.query(statement)
 
@@ -174,7 +180,11 @@ def _quote(identifier: str) -> str:
 
 
 def _find_files(statement: str) -> set[str]:
-    files = {_unquote(m.group("file")) for m in _TOKENS.finditer(statement) if m.group("file")}
+    files = {
+        _unquote(m.group("file"))
+        for m in _TOKENS.finditer(statement)
+        if m.group("file")
+    }
     if not files:
         raise DatapyError("no file found: expected 'from <file>' in the query")
     return files
@@ -189,19 +199,29 @@ def _rewrite(statement: str, path: str, columns: list[str]) -> str:
         if match.group("position"):
             position = int(match.group("position"))
             if not 1 <= position <= len(columns):
-                raise DatapyError(f"${position} is out of range: {path} has {len(columns)} column(s)")
+                raise DatapyError(
+                    f"${position} is out of range: {path} has {len(columns)} column(s)"
+                )
             return _quote(columns[position - 1])
         return match.group(0)
 
     return _TOKENS.sub(replace, statement)
 
 
-def _read_file(path: str, *, header: bool, delimiter: str) -> tuple[list[str], list[list]]:
+def _read_file(
+    path: str, *, header: bool, delimiter: str
+) -> tuple[list[str], list[list]]:
     if len(delimiter) != 1:
         raise DatapyError(f"delimiter must be a single character, got {delimiter!r}")
     try:
         with open(path, newline="", encoding="utf-8-sig") as handle:
-            lines = [row for row in csv.reader(handle, delimiter=delimiter, skipinitialspace=True) if row]
+            lines = [
+                row
+                for row in csv.reader(
+                    handle, delimiter=delimiter, skipinitialspace=True
+                )
+                if row
+            ]
     except OSError as error:
         raise DatapyError(f"cannot read {path}: {error.strerror or error}") from error
     except (csv.Error, UnicodeDecodeError) as error:
@@ -226,7 +246,9 @@ def _read_file(path: str, *, header: bool, delimiter: str) -> tuple[list[str], l
     width = len(names)
     for number, row in enumerate(rows, start=2 if header else 1):
         if len(row) > width:
-            raise DatapyError(f"{path}: row {number} has {len(row)} fields, expected {width}")
+            raise DatapyError(
+                f"{path}: row {number} has {len(row)} fields, expected {width}"
+            )
         row.extend([None] * (width - len(row)))
     return names, rows
 
@@ -248,9 +270,13 @@ def _convert(values: list) -> tuple[str, list]:
     return "TEXT", values
 
 
-def _load(conn: sqlite3.Connection, path: str, columns: list[str], rows: list[list]) -> None:
+def _load(
+    conn: sqlite3.Connection, path: str, columns: list[str], rows: list[list]
+) -> None:
     converted = [_convert([row[i] for row in rows]) for i in range(len(columns))]
-    definitions = ", ".join(f"{_quote(name)} {kind}" for name, (kind, _) in zip(columns, converted))
+    definitions = ", ".join(
+        f"{_quote(name)} {kind}" for name, (kind, _) in zip(columns, converted)
+    )
     conn.execute(f"create table {_quote(path)} ({definitions})")
     placeholders = ", ".join("?" * len(columns))
     conn.executemany(

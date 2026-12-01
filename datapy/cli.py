@@ -4,6 +4,7 @@ Command line interface: query a data file without setting up a database.
     datapy 'select name, $3 from people.csv where age > 40'
     datapy -fa from people.csv where age '>' 40
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,13 +29,35 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("query", nargs="*", help="the statement to run; words are joined with spaces")
-    parser.add_argument("-f", "--file", action="store_true", help="query a data file directly (the default)")
-    parser.add_argument("-s", "--select", action="store_true", help="start the query with 'select'")
-    parser.add_argument("-a", "--all", action="store_true", help="start the query with 'select *'")
-    parser.add_argument("-d", "--delimiter", default=",", help="field delimiter, e.g. ';' or '\\t' (default ',')")
-    parser.add_argument("--no-header", action="store_true", help="the first line is data; use $1, $2... for columns")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "query", nargs="*", help="the statement to run; words are joined with spaces"
+    )
+    parser.add_argument(
+        "-f",
+        "--file",
+        action="store_true",
+        help="query a data file directly (the default)",
+    )
+    parser.add_argument(
+        "-s", "--select", action="store_true", help="start the query with 'select'"
+    )
+    parser.add_argument(
+        "-a", "--all", action="store_true", help="start the query with 'select *'"
+    )
+    parser.add_argument(
+        "-d",
+        "--delimiter",
+        default=",",
+        help="field delimiter, e.g. ';' or '\\t' (default ',')",
+    )
+    parser.add_argument(
+        "--no-header",
+        action="store_true",
+        help="the first line is data; use $1, $2... for columns",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
     return parser
 
 
@@ -43,7 +66,9 @@ def build_statement(words: list[str], *, select: bool, select_all: bool) -> str:
     starts_with_select = statement.lower().startswith("select")
     if select_all:
         if starts_with_select:
-            raise DatapyError("-a already supplies 'select *': start the query at 'from'")
+            raise DatapyError(
+                "-a already supplies 'select *': start the query at 'from'"
+            )
         return "select * " + statement
     if select and not starts_with_select:
         return "select " + statement

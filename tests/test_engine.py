@@ -66,7 +66,7 @@ def test_no_header(people):
 def test_delimiter_and_quoted_file_name(tmp_path):
     path = tmp_path / "my data.txt"
     path.write_text("a|b\n1|x\n2.5|y\n")
-    result = query(f'select a from "{path}" where b = \'y\'', delimiter="|")
+    result = query(f"select a from \"{path}\" where b = 'y'", delimiter="|")
     assert rows(result) == [(2.5,)]
 
 
@@ -80,7 +80,10 @@ def test_dollar_and_from_inside_strings_are_left_alone(tmp_path):
 def test_missing_and_empty_fields(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,\n2\n3,4\n")
-    assert rows(query(f"select a from {path} where b is null order by a")) == [(1,), (2,)]
+    assert rows(query(f"select a from {path} where b is null order by a")) == [
+        (1,),
+        (2,),
+    ]
 
 
 @pytest.mark.parametrize(
