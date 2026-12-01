@@ -51,20 +51,35 @@ datapy "select \$2 from people.csv where \$1 = 'Ann'"
 
 ### Options
 
+Flags follow the `tar` pattern: one operation flag plus modifiers, and short
+flags combine.
+
 | Flag | Meaning |
 |---|---|
-| `-a`, `--all` | start the query with `select *`, so you begin at `from` |
-| `-s`, `--select` | start the query with `select` |
+| `-s`, `--select` | operation: select. The query starts after the word `select` |
+| `-a`, `--all` | with `-s`, select all columns. The query starts at `from` |
 | `-f`, `--file` | query a data file directly (currently the only mode, and the default) |
 | `-d`, `--delimiter` | field delimiter, e.g. `-d ';'` or `-d '\t'` (default `,`) |
-| `--no-header` | the first line is data; columns are `$1`, `$2`, ... |
+| `-H`, `--no-header` | the first line is data; columns are `$1`, `$2`, ... |
+| `-h`, `--help` | show the help and exit |
+| `-V`, `--version` | show the version and exit |
 
-Short flags combine, so these are equivalent:
+These are equivalent:
 
 ```sh
-datapy --file --all from people.csv where age '>' 40
-datapy -fa from people.csv where age '>' 40
+datapy 'select * from people.csv where age > 40'
+datapy --select --all from people.csv where age '>' 40
+datapy -sa from people.csv where age '>' 40
 ```
+
+Use `-` as the file name to read standard input:
+
+```sh
+cat people.csv | datapy -sa from - where 'age > 40'
+```
+
+The exit status is 0 on success, 1 if the query or file is invalid, and 2 on
+a usage error. Errors go to standard error.
 
 ### What a query can do
 

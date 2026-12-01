@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import re
+import sys
 
 from datapy._errors import DatapyError
 
@@ -12,28 +13,35 @@ _REAL = re.compile(r"[+-]?(?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _INT64_LIMIT = 2**63
 
 
+#: The file name that means "read standard input", as in most Unix tools.
+STDIN = "-"
+
+
+def _parse(handle, delimiter: str) -> list[list]:
+    reader = csv.reader(handle, delimiter=delimiter, skipinitialspace=True)
+    return [row for row in reader if row]
+
+
 def read_file(
     path: str, *, header: bool, delimiter: str
 ) -> tuple[list[str], list[list]]:
     """Return the column names and the rows of a file, every value still text."""
     if len(delimiter) != 1:
         raise DatapyError(f"delimiter must be a single character, got {delimiter!r}")
+    label = "standard input" if path == STDIN else path
     try:
-        with open(path, newline="", encoding="utf-8-sig") as handle:
-            lines = [
-                row
-                for row in csv.reader(
-                    handle, delimiter=delimiter, skipinitialspace=True
-                )
-                if row
-            ]
+        if path == STDIN:
+            lines = _parse(sys.stdin, delimiter)
+        else:
+            with open(path, newline="", encoding="utf-8-sig") as handle:
+                lines = _parse(handle, delimiter)
     except OSError as error:
-        raise DatapyError(f"cannot read {path}: {error.strerror or error}") from error
+        raise DatapyError(f"cannot read {label}: {error.strerror or error}") from error
     except (csv.Error, UnicodeDecodeError) as error:
-        raise DatapyError(f"cannot parse {path}: {error}") from error
+        raise DatapyError(f"cannot parse {label}: {error}") from error
 
     if not lines:
-        raise DatapyError(f"{path} is empty")
+        raise DatapyError(f"{label} is empty")
 
     if header:
         names = [name.strip() or f"${i}" for i, name in enumerate(lines[0], start=1)]

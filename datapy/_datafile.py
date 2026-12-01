@@ -47,7 +47,7 @@ class DataFile:
     once when opened, so any number of queries can be run without touching the
     disk again. The file itself is never modified.
 
-    - `path`: the file to open.
+    - `path`: the file to open, or `"-"` to read standard input.
     - `header`: when true (the default) the first line holds the column
       names. When false the first line is data and columns are only available
       by position, as `$1`, `$2`...
