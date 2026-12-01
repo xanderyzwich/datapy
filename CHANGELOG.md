@@ -6,10 +6,13 @@ The first working release. Version 0.1 on PyPI was an empty placeholder.
 
 ### Added
 
-- Query a csv file with a SQL `select` statement from the command line:
-  `datapy 'select name from people.csv where age > 40'`.
-- Command line flags in the `tar` style: `-s` to select, `-sa` to select all
-  columns, `-d` for the delimiter, `-H` for files without a header line.
+- Query a csv file from the command line, in three forms:
+  - `datapy -sa people.csv 'where age > 40'` selects all columns;
+  - `datapy -s name,job people.csv 'where age > 40'` selects some;
+  - `datapy 'select name from people.csv where age > 40'` runs a whole
+    statement.
+- Command line flags in the `tar` style: `-s` to select, `-a` for all columns,
+  `-d` for the delimiter, `-H` for files without a header line.
 - `-` as the file name reads standard input.
 - `datapy.open()` for querying a file from a script inside a `with` block, and
   `datapy.query()` for a single query.

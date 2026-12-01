@@ -58,9 +58,16 @@ Two rules, both enforced by `tests/test_entry_points.py`:
 Flags follow the `tar` pattern: exactly one operation flag (`-s` select) plus
 modifiers that combine with it (`-sa`). A new operation gets its own letter; a
 new option that changes how an operation behaves is a modifier. Every flag has
-a long form. Results go to standard output and errors to standard error. Exit
-status 1 means the query or file was invalid, 2 means the command itself was
-used wrongly.
+a long form.
+
+Arguments are positional and each is one shell argument: the file is always
+its own argument, and anything containing SQL (`COLUMNS`, `CLAUSES`, a whole
+`STATEMENT`) is a single quoted string. Datapy never stitches loose words into
+SQL, so the shell cannot reinterpret `>`, `*` or `$1` halfway through a query.
+
+Results go to standard output and errors to standard error. Exit status 1
+means the query or file was invalid, 2 means the command itself was used
+wrongly.
 
 ## Releasing
 

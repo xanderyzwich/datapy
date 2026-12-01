@@ -24,7 +24,37 @@ Ann,49,engineer
 Bob,7,student
 ```
 
-Name the file in the `from` clause and query it:
+Select every column with `-sa` and the file name:
+
+```sh
+$ datapy -sa people.csv
+name,age,job
+Ann,49,engineer
+Bob,7,student
+```
+
+Narrow it down by adding the rest of the statement, in one set of quotes:
+
+```sh
+$ datapy -sa people.csv 'where age > 40 order by name'
+name,age,job
+Ann,49,engineer
+```
+
+Choose columns with `-s`, by header name or by position (`$1` is the first
+column):
+
+```sh
+$ datapy -s name,job people.csv 'where age > 40'
+name,job
+Ann,engineer
+
+$ datapy -s '$1' people.csv 'where $2 < 18'
+name
+Bob
+```
+
+Or pass a whole statement as one quoted argument:
 
 ```sh
 $ datapy 'select name, job from people.csv where age > 40'
@@ -32,38 +62,30 @@ name,job
 Ann,engineer
 ```
 
-Columns can be referenced by header name or by position (`$1` is the first column):
+### The three forms
 
-```sh
-$ datapy 'select $1 from people.csv where $2 < 18'
-name
-Bob
+```
+datapy -sa FILE ['CLAUSES']
+datapy -s COLUMNS FILE ['CLAUSES']
+datapy 'STATEMENT'
 ```
 
-Quote the query so your shell does not expand `*` or `$1` before datapy sees
-it. Single quotes around the whole query are safest; if the query contains a
-text value, put the query in double quotes instead and escape any `$`:
+`CLAUSES` is everything after the file (`where`, `order by`, `group by`,
+`having`, `limit`) and must be a single quoted argument. The quotes matter:
+without them the shell treats `>` and `<` as redirects and expands `*` and
+`$1` before datapy sees them. Single quotes are safest. Use double quotes when
+the clause contains a text value:
 
 ```sh
-datapy "select * from people.csv where name = 'Ann'"
-datapy "select \$2 from people.csv where \$1 = 'Ann'"
+datapy -sa people.csv "where name = 'Ann'"
 ```
 
-### Flags
-
-Flags follow the `tar` pattern: one operation flag plus modifiers, and short
-flags combine. These are equivalent:
-
-```sh
-datapy 'select * from people.csv where age > 40'
-datapy --select --all from people.csv where age '>' 40
-datapy -sa from people.csv where age '>' 40
-```
-
-Use `-` as the file name to read standard input:
+Flags follow the `tar` pattern: `-s` is the operation and `-a` modifies it, so
+`-sa`, `-as` and `--select --all` are the same. Use `-` as the file name to
+read standard input:
 
 ```sh
-cat people.csv | datapy -sa from - where 'age > 40'
+cat people.csv | datapy -sa - 'where age > 40'
 ```
 
 `datapy --help` lists every flag, as does the

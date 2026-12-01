@@ -53,9 +53,8 @@ def cli_reference() -> str:
             flags = ", ".join(f"`{flag}{value}`" for flag in action.option_strings)
             meaning = action.help.replace("|", "\\|")
             out.append(f"| {flags} | {meaning[0].upper()}{meaning[1:]} |")
-    positional = next(a for a in parser._actions if a.dest == "query")
-    out += ["", "## Query", "", f"`QUERY`: {positional.help}."]
-    out += ["", "## Examples and exit status", "", "```", parser.epilog.rstrip(), "```"]
+    out += ["", "## Arguments, examples and exit status", ""]
+    out += ["```", parser.epilog.rstrip(), "```"]
     return "\n".join(out) + "\n"
 
 

@@ -5,20 +5,22 @@
 Query a delimited data file with SQL.
 
 ```
-datapy [options] [--] QUERY...
+datapy -sa [options] FILE ['CLAUSES']
+       datapy -s [options] COLUMNS FILE ['CLAUSES']
+       datapy [options] 'STATEMENT'
 ```
 
 ## Operations
 
 | Flag | Meaning |
 |---|---|
-| `-s`, `--select` | Select: QUERY starts after the word 'select' |
+| `-s`, `--select` | Select COLUMNS from FILE |
 
 ## Modifiers
 
 | Flag | Meaning |
 |---|---|
-| `-a`, `--all` | With -s, select all columns: QUERY starts at 'from' |
+| `-a`, `--all` | With -s, select all columns, so COLUMNS is left out |
 | `-f`, `--file` | Query a data file directly (the default, and the only mode so far) |
 | `-d CHAR`, `--delimiter CHAR` | Field delimiter for input and output, e.g. ';' or '\t' (default ',') |
 | `-H`, `--no-header` | The first line is data; refer to columns as $1, $2... |
@@ -30,22 +32,28 @@ datapy [options] [--] QUERY...
 | `-h`, `--help` | Show this help message and exit |
 | `-V`, `--version` | Show the version and exit |
 
-## Query
-
-`QUERY`: the statement to run; words are joined with spaces. Name the file in the from clause, or use - for standard input.
-
-## Examples and exit status
+## Arguments, examples and exit status
 
 ```
-examples:
-  datapy 'select name, job from people.csv where age > 40'
-  datapy -s name, job from people.csv where age '>' 40
-  datapy -sa from people.csv
-  cat people.csv | datapy -sa from - where '$2 > 40'
+arguments:
+  FILE        the data file to query, or - for standard input
+  COLUMNS     with -s, the columns to select, as one argument:
+              name,job or 'name, $3'
+  CLAUSES     with -s, the rest of the statement in one set of quotes:
+              'where age > 40 order by age'
+  STATEMENT   without -s, a whole select statement in one set of quotes
 
-Quote the query so the shell does not expand * or $1. Single quotes around
-the whole query are safest:
-  datapy 'select $1 from people.csv where $2 > 40'
+examples:
+  datapy -sa people.csv
+  datapy -sa people.csv 'where age > 40 order by age'
+  datapy -s name,job people.csv 'where age > 40'
+  datapy 'select name, job from people.csv where age > 40'
+  cat people.csv | datapy -sa - 'where $2 > 40'
+
+CLAUSES is everything after the file, in one set of quotes. Without the
+quotes the shell treats > and < as redirects and expands * and $1. Use
+double quotes when the clause contains a text value:
+  datapy -sa people.csv "where name = 'Ann'"
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 ```

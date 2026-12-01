@@ -1,8 +1,9 @@
 """
 Command line entry point: query a data file without setting up a database.
 
+    datapy -sa people.csv 'where age > 40 order by age'
+    datapy -s name,job people.csv 'where age > 40'
     datapy 'select name, $3 from people.csv where age > 40'
-    datapy -sa from people.csv where age '>' 40
 
 Flags follow the `tar` pattern: one operation flag (`-s` to select) plus
 modifier flags that can be combined with it (`-sa` to select all columns).
@@ -14,48 +15,60 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import re
 import sys
 
 from datapy import DatapyError, __version__, query
 
-EPILOG = """\
-examples:
-  datapy 'select name, job from people.csv where age > 40'
-  datapy -s name, job from people.csv where age '>' 40
-  datapy -sa from people.csv
-  cat people.csv | datapy -sa from - where '$2 > 40'
+USAGE = """\
+%(prog)s -sa [options] FILE ['CLAUSES']
+       %(prog)s -s [options] COLUMNS FILE ['CLAUSES']
+       %(prog)s [options] 'STATEMENT'"""
 
-Quote the query so the shell does not expand * or $1. Single quotes around
-the whole query are safest:
-  datapy 'select $1 from people.csv where $2 > 40'
+EPILOG = """\
+arguments:
+  FILE        the data file to query, or - for standard input
+  COLUMNS     with -s, the columns to select, as one argument:
+              name,job or 'name, $3'
+  CLAUSES     with -s, the rest of the statement in one set of quotes:
+              'where age > 40 order by age'
+  STATEMENT   without -s, a whole select statement in one set of quotes
+
+examples:
+  datapy -sa people.csv
+  datapy -sa people.csv 'where age > 40 order by age'
+  datapy -s name,job people.csv 'where age > 40'
+  datapy 'select name, job from people.csv where age > 40'
+  cat people.csv | datapy -sa - 'where $2 > 40'
+
+CLAUSES is everything after the file, in one set of quotes. Without the
+quotes the shell treats > and < as redirects and expands * and $1. Use
+double quotes when the clause contains a text value:
+  datapy -sa people.csv "where name = 'Ann'"
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 """
+
+_CLAUSE = re.compile(r"\s*(where|order\s+by|group\s+by|having|limit)\s+\S", re.I)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="datapy",
-        usage="%(prog)s [options] [--] QUERY...",
+        usage=USAGE,
         description="Query a delimited data file with SQL.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         add_help=False,
     )
-    parser.add_argument(
-        "query",
-        metavar="QUERY",
-        nargs="*",
-        help="the statement to run; words are joined with spaces. "
-        "Name the file in the from clause, or use - for standard input",
-    )
+    parser.add_argument("query", metavar="ARG", nargs="*", help=argparse.SUPPRESS)
 
     operations = parser.add_argument_group("operations")
     operations.add_argument(
         "-s",
         "--select",
         action="store_true",
-        help="select: QUERY starts after the word 'select'",
+        help="select COLUMNS from FILE",
     )
 
     modifiers = parser.add_argument_group("modifiers")
@@ -63,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-a",
         "--all",
         action="store_true",
-        help="with -s, select all columns: QUERY starts at 'from'",
+        help="with -s, select all columns, so COLUMNS is left out",
     )
     modifiers.add_argument(
         "-f",
@@ -100,24 +113,54 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def build_statement(parser: argparse.ArgumentParser, args: argparse.Namespace) -> str:
-    """Turn the operation flags and query words into one statement."""
-    statement = " ".join(args.query).strip()
-    starts_with_select = statement.lower().startswith("select")
-    if args.all:
-        if not args.select:
-            parser.error("-a/--all needs -s/--select (use -sa)")
-        if starts_with_select:
-            parser.error("-sa already supplies 'select *': start QUERY at 'from'")
-        return "select * " + statement
-    if args.select and not starts_with_select:
-        return "select " + statement
-    return statement
+    """Turn the operation flags and arguments into one statement."""
+    words = args.query
+    if args.all and not args.select:
+        parser.error("-a/--all needs -s/--select (use -sa)")
+
+    if not args.select:
+        if len(words) != 1:
+            parser.error(
+                "a statement must be one argument: put it in quotes, " "or use -s / -sa"
+            )
+        return words[0]
+
+    names = ["FILE"] if args.all else ["COLUMNS", "FILE"]
+    form = "-sa FILE ['CLAUSES']" if args.all else "-s COLUMNS FILE ['CLAUSES']"
+    if len(words) < len(names):
+        parser.error(f"missing {names[len(words)]}: expected {form}")
+    if len(words) > len(names) + 1:
+        parser.error(
+            f"too many arguments: expected {form}, with everything after "
+            "FILE in one set of quotes"
+        )
+
+    columns = "*" if args.all else words[0].strip()
+    file = words[len(names) - 1]
+    clauses = words[len(names)].strip() if len(words) > len(names) else ""
+    if not columns:
+        parser.error("COLUMNS is empty")
+    if '"' in file:
+        parser.error('FILE cannot contain a double quote (")')
+    if clauses and not _CLAUSE.match(clauses):
+        parser.error(
+            f"CLAUSES must start with where, order by, group by, having or limit, "
+            f"got {clauses!r}"
+        )
+    return f'select {columns} from "{file}" {clauses}'.rstrip()
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit status."""
     parser = build_parser()
-    args = parser.parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    # Everything after "--" is an argument, even if it starts with a dash.
+    literal = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, literal = argv[:split], argv[split + 1 :]
+    args = parser.parse_intermixed_args(argv)
+    args.query += literal
     if not args.query:
         parser.print_help(sys.stderr)
         return 2
