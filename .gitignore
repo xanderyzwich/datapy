@@ -1,3 +1,12 @@
 .idea
 venv/
+.venv/
 dist/
+build/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+site/_site/
+site/_content/

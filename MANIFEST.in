@@ -1,0 +1,7 @@
+# Keep repository-only material out of the source distribution. The wheel
+# contains the datapy package and nothing else.
+exclude AGENTS.md CONTRIBUTING.md CHANGELOG.md .pre-commit-config.yaml .gitignore
+prune .github
+prune docs
+prune tools
+prune site

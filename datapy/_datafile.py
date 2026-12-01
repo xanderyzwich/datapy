@@ -1,0 +1,392 @@
+"""Run statements against a file, a batch at a time or from a temporary database."""
+
+from __future__ import annotations
+
+import itertools
+import os
+import sqlite3
+from dataclasses import dataclass
+
+from datapy._errors import DatapyError
+from datapy._reader import Source
+from datapy._statement import (
+    ROW_FUNCTIONS,
+    clean,
+    find_files,
+    quote,
+    rewrite,
+    split_row_wise,
+)
+
+#: Rows held in memory at once when a statement is run a batch at a time.
+BATCH_ROWS = 10_000
+FIRST_BATCH_ROWS = 100
+
+_READ_ONLY_ACTIONS = {
+    sqlite3.SQLITE_SELECT,
+    sqlite3.SQLITE_READ,
+    sqlite3.SQLITE_FUNCTION,
+    getattr(sqlite3, "SQLITE_RECURSIVE", 33),
+}
+
+
+@dataclass
+class Result:
+    """The rows returned by a query, all held in memory.
+
+    Iterate over it to get the rows, or use `len()` for the row count. Each
+    row can be indexed by position (`row[0]`) or by column name
+    (`row["name"]`).
+
+    - `columns`: the column names, in order.
+    - `rows`: the rows, as a list.
+    """
+
+    columns: list[str]
+    rows: list[sqlite3.Row]
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    def __len__(self):
+        return len(self.rows)
+
+
+class Stream:
+    """The rows of a query, produced one at a time as you iterate.
+
+    Unlike a `Result` it can be iterated only once and has no length, but it
+    never holds more than a batch of rows in memory. Use it in a `with` block,
+    or call `close()`, if you stop before the last row.
+
+    - `columns`: the column names, in order.
+    - `streamed`: true when the file is being read as you iterate; false when
+      the statement needed the whole file to be loaded first (sorting,
+      grouping, counting and the like).
+    """
+
+    def __init__(self, columns: list[str], rows, close, *, streamed: bool):
+        self.columns = columns
+        self.streamed = streamed
+        self._rows = rows
+        self._close = close
+
+    def __iter__(self) -> Stream:
+        return self
+
+    def __next__(self) -> sqlite3.Row:
+        try:
+            return next(self._rows)
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self) -> Stream:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Stop reading and release the file. Closing twice is harmless."""
+        close, self._close = self._close, None
+        self._rows = iter(())
+        if close is not None:
+            close()
+
+
+class _Table:
+    """A SQLite table shaped like a data file, readable but not writable by queries."""
+
+    def __init__(self, database: str, source: Source):
+        self.name = quote(source.path)
+        self._locked = False
+        self.functions = set()
+        self.selects = 0
+        self.conn = sqlite3.connect(database)
+        self.conn.execute("pragma journal_mode = off")
+        self.conn.execute("pragma synchronous = off")
+        definitions = ", ".join(
+            f"{quote(name)} {kind}" for name, kind in zip(source.columns, source.types)
+        )
+        self.conn.execute(f"create table {self.name} ({definitions})")
+        # Numeric columns: SQLite converts the text itself; blank becomes null.
+        values = ", ".join(
+            "?" if kind == "TEXT" else "nullif(trim(?), '')" for kind in source.types
+        )
+        self._insert = f"insert into {self.name} values ({values})"
+        self.conn.commit()
+        self.conn.row_factory = sqlite3.Row
+        self.conn.set_authorizer(self._authorize)
+        self._locked = True
+
+    def _authorize(self, action, _first, second, *_):
+        if not self._locked:
+            return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_SELECT:
+            self.selects += 1
+        elif action == sqlite3.SQLITE_FUNCTION:
+            self.functions.add((second or "").lower())
+        return (
+            sqlite3.SQLITE_OK if action in _READ_ONLY_ACTIONS else sqlite3.SQLITE_DENY
+        )
+
+    def fill(self, rows, *, replace: bool = False) -> None:
+        self._locked = False
+        try:
+            if replace:
+                self.conn.execute(f"delete from {self.name}")
+            self.conn.executemany(self._insert, rows)
+            self.conn.commit()
+        finally:
+            self._locked = True
+
+    def execute(self, sql: str) -> sqlite3.Cursor:
+        self.functions.clear()
+        self.selects = 0
+        try:
+            return self.conn.execute(sql)
+        except (sqlite3.Error, sqlite3.Warning) as error:
+            raise DatapyError(_explain(error)) from error
+
+    def close(self) -> None:
+        self.conn.close()
+
+
+def _explain(error: Exception) -> str:
+    message = str(error)
+    if "not authorized" in message or "prohibited" in message:
+        return "only select statements are supported"
+    if "one statement at a time" in message:
+        return "only one statement can be run at a time"
+    if message.startswith("no such table"):
+        return f"only one file can be queried at a time ({message})"
+    return message
+
+
+def _names(cursor: sqlite3.Cursor) -> list[str]:
+    return [d[0] for d in cursor.description or ()]
+
+
+def _fetch(cursor: sqlite3.Cursor):
+    try:
+        yield from cursor
+    except (sqlite3.Error, sqlite3.Warning) as error:
+        raise DatapyError(_explain(error)) from error
+
+
+class DataFile:
+    """A delimited text file opened for querying.
+
+    Usually created with `datapy.open()` in a `with` block. The file is read
+    once when opened, into a temporary database on disk rather than into
+    memory, so any number of queries can then be run against it, including
+    ones that sort, group or count. The file itself is never modified.
+
+    - `path`: the file to open, or `"-"` to read standard input.
+    - `header`: when true (the default) the first line holds the column
+      names. When false the first line is data and columns are only available
+      by position, as `$1`, `$2`...
+    - `delimiter`: the single character that separates fields.
+    - `text`: columns to keep as text even if their values look like numbers,
+      given by name or position: `text=["zip", "$4"]`.
+
+    A column is treated as a number when every value in the first 1,000 rows
+    is one. Use `text` for a column that only looks numeric at the start.
+
+    Attributes:
+
+    - `path`: the path the file was opened with.
+    - `columns`: the column names, in order.
+    - `closed`: true once the file has been closed.
+    """
+
+    def __init__(self, path, *, header: bool = True, delimiter: str = ",", text=()):
+        source = Source(os.fspath(path), header=header, delimiter=delimiter, text=text)
+        self._load(source)
+
+    @classmethod
+    def _from_source(cls, source: Source) -> DataFile:
+        data = cls.__new__(cls)
+        data._load(source)
+        return data
+
+    def _load(self, source: Source) -> None:
+        self.path = source.path
+        self.columns = source.columns
+        self._table = None
+        try:
+            # An empty name is a private database in a temporary file: SQLite
+            # keeps a small cache in memory and spills the rest to disk.
+            self._table = _Table("", source)
+            self._table.fill(source.rows())
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            source.close()
+
+    def __enter__(self) -> DataFile:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return f"DataFile({self.path!r})"
+
+    @property
+    def closed(self) -> bool:
+        return self._table is None
+
+    def close(self) -> None:
+        """Release the loaded data.
+
+        Called automatically at the end of a `with` block. Closing twice is
+        harmless; querying a closed file raises `DatapyError`.
+        """
+        if self._table is not None:
+            self._table.close()
+            self._table = None
+
+    def query(self, statement: str) -> Result:
+        """Run a select statement against this file and return a `Result`.
+
+        Columns can be referenced by header name or by position (`$1` is the
+        first column). The `from` clause may name the file by the path it was
+        opened with, by its file name (`people.csv`) or by its name without
+        the extension (`people`).
+
+        The whole result is held in memory. For a result too large for that,
+        use `stream()`.
+        """
+        rows = self.stream(statement)
+        return Result(rows.columns, list(rows))
+
+    def stream(self, statement: str) -> Stream:
+        """Run a select statement and return a `Stream` of its rows.
+
+        Takes the same statements as `query()`, but hands the rows over one
+        at a time instead of collecting them.
+        """
+        if self.closed:
+            raise DatapyError(f"{self.path} is closed")
+        statement = clean(statement)
+        for name in find_files(statement):
+            if not self._is_named(name):
+                raise DatapyError(
+                    f"the query names {name}, but the open file is {self.path}"
+                )
+        return self._run(rewrite(statement, self.path, self.columns))
+
+    def _run(self, sql: str, close=None) -> Stream:
+        cursor = self._table.execute(sql)
+        return Stream(_names(cursor), _fetch(cursor), close, streamed=False)
+
+    def _is_named(self, name: str) -> bool:
+        file_name = os.path.basename(self.path)
+        return name in (
+            self.path,
+            file_name,
+            os.path.splitext(file_name)[0],
+        ) or os.path.abspath(name) == os.path.abspath(self.path)
+
+
+def _batches(table: _Table, source: Source, sql: str, limit):
+    """Run a row-by-row statement over the file one batch of rows at a time.
+
+    Batches start small, so the first rows come out quickly and a small
+    `limit` reads very little, then grow to `BATCH_ROWS`.
+    """
+    rows = source.rows()
+    remaining = limit
+    size = min(FIRST_BATCH_ROWS, BATCH_ROWS)
+    while remaining is None or remaining > 0:
+        batch, failure = [], None
+        try:
+            for row in itertools.islice(rows, size):
+                batch.append(row)
+        except DatapyError as error:
+            failure = error  # report it only after the rows before it
+        if batch:
+            table.fill(batch, replace=True)
+            for row in _fetch(table.execute(sql)):
+                yield row
+                if remaining is not None:
+                    remaining -= 1
+                    if remaining == 0:
+                        return
+        if failure is not None:
+            raise failure
+        if len(batch) < size:
+            return
+        size = min(size * 10, BATCH_ROWS)
+
+
+def stream(
+    statement: str, *, header: bool = True, delimiter: str = ",", text=()
+) -> Stream:
+    """Run one select statement and return a `Stream` of its rows.
+
+    The file named in the `from` clause is read as you iterate, so a statement
+    that only picks columns and filters rows (`select`, `where`, `limit`)
+    runs in a small, fixed amount of memory however large the file is, and
+    stops reading as soon as you stop iterating. A statement that needs every
+    row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
+    into a temporary database on disk and then streamed from there.
+
+    `header`, `delimiter` and `text` mean the same as for `datapy.open()`.
+    """
+    statement = clean(statement)
+    files = find_files(statement)
+    if len(files) > 1:
+        raise DatapyError(
+            "only one file can be queried at a time, found: " + ", ".join(sorted(files))
+        )
+    source = Source(files.pop(), header=header, delimiter=delimiter, text=text)
+    table = None
+    try:
+        sql = rewrite(statement, source.path, source.columns)
+        split = split_row_wise(sql)
+        if split is not None:
+            # Compiling against the empty table reports syntax errors before
+            # any data is read, and tells us what the statement uses.
+            table = _Table(":memory:", source)
+            row_sql, limit = split
+            cursor = table.execute(row_sql)
+            cursor.fetchall()
+            if table.selects == 1 and table.functions <= ROW_FUNCTIONS:
+
+                def close(table=table):
+                    table.close()
+                    source.close()
+
+                rows = _batches(table, source, row_sql, limit)
+                return Stream(_names(cursor), rows, close, streamed=True)
+            table.close()
+            table = None
+        data = DataFile._from_source(source)
+        try:
+            return data._run(sql, data.close)
+        except BaseException:
+            data.close()
+            raise
+    except BaseException:
+        if table is not None:
+            table.close()
+        source.close()
+        raise
+
+
+def query(
+    statement: str, *, header: bool = True, delimiter: str = ",", text=()
+) -> Result:
+    """Run one select statement against the file named in its `from` clause.
+
+    A shortcut for opening the file, running a single query and closing it.
+    The whole result is held in memory; use `datapy.stream()` for large
+    results. `header`, `delimiter` and `text` mean the same as for
+    `datapy.open()`.
+    """
+    with stream(statement, header=header, delimiter=delimiter, text=text) as rows:
+        return Result(rows.columns, list(rows))

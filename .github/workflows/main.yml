@@ -1,0 +1,93 @@
+# Runs when a pull request is merged into master. Each deploy target is only
+# touched when its own files changed:
+#
+#   package files changed -> publish the new version to PyPI
+#   docs or site changed  -> rebuild and deploy the site
+#
+# Run it by hand ("Run workflow") to retry: it publishes the current version
+# if PyPI does not have it yet, and redeploys the site.
+name: Main
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: What changed?
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.changes.outputs.package }}
+      site: ${{ steps.changes.outputs.site }}
+      published: ${{ steps.published.outputs.published }}
+      version: ${{ steps.published.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A manual run has no "before" commit, which counts as everything changed.
+      - id: changes
+        run: python3 tools/ci.py changes "${{ github.event.before }}" "${{ github.sha }}"
+      - id: published
+        run: python3 tools/ci.py published
+
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  publish:
+    name: Publish ${{ needs.changes.outputs.version }} to PyPI
+    needs: [changes, checks]
+    if: needs.changes.outputs.package == 'true' && needs.changes.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/datapy/${{ needs.changes.outputs.version }}/
+    permissions:
+      id-token: write # PyPI trusted publishing; no API token is stored
+      contents: write # to create the tag and GitHub release
+    steps:
+      # The files built and tested by the checks, not a fresh build.
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - name: Tag the release on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: >
+          gh release create "v$VERSION" dist/*
+          --repo "${{ github.repository }}"
+          --target "${{ github.sha }}"
+          --title "v$VERSION"
+          --generate-notes
+
+  site:
+    needs: [changes, checks]
+    if: needs.changes.outputs.site == 'true'
+    uses: ./.github/workflows/site.yml
+    with:
+      upload: true
+
+  deploy-site:
+    name: Deploy the site to GitHub Pages
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

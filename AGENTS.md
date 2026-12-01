@@ -1,0 +1,128 @@
+# Guidance for AI agents working on datapy
+
+Read this before changing anything. It records decisions the maintainer has
+already made and the process every change follows. If a request conflicts with
+something here, say so and ask rather than quietly working around it.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the setup commands and code layout;
+this file does not repeat them.
+
+## What datapy is for
+
+An approachable alternative to `grep` and `awk` for delimited files: someone
+who does not know SQL or awk syntax should be able to filter, sort and count a
+csv file, including a very large one, from the shell or from a Python script.
+When a choice comes up, prefer predictable and easy to guess over fast or
+clever.
+
+## Decisions that are settled
+
+Do not reopen these without the maintainer asking.
+
+### Product
+
+- **No runtime dependencies.** Only the Python standard library. Development
+  tools go in the `dev` extra.
+- **Read-only.** Only `select` statements run. Datapy never modifies a data
+  file or writes anything else on a user's behalf.
+- **SQLite is the engine.** Statements are executed by the standard library's
+  `sqlite3`, not by a hand-written evaluator.
+- **One file per query.** Joins across files are not supported yet.
+
+### Structure
+
+- **Two entry points.** `datapy/__init__.py` for Python code and
+  `datapy/cli.py` for the command line. Every other module starts with an
+  underscore.
+- **The command line uses only the public API.** `cli.py` imports from
+  `datapy`, never from `datapy._*`. If the command line needs something new,
+  add it to the public API first.
+
+### Command line contract
+
+- **`tar`-style flags.** One operation flag (`-s`) plus modifiers that combine
+  with it (`-sa`). Every flag has a long form.
+- **Each part of a query is a flag followed by one value**: `-w`, `-g`, `-o`,
+  `-l`. They work in any order, so users never need to know SQL clause order.
+- **The file is its own argument**, and may be left out when input is piped.
+- **Anything containing SQL is one quoted argument.** Datapy never joins loose
+  words into SQL, because the shell would reinterpret `>`, `*` and `$1`.
+- **`-q` and a whole-statement argument are the escape hatches** for SQL the
+  flags do not cover. Do not add a second way to do what a flag already does.
+- **Standard behaviour**: `--help`, `--version`, results on standard output,
+  errors on standard error, exit 1 for a bad query or file, exit 2 for wrong
+  usage.
+
+### Large files and pipes
+
+- **Memory must not grow with the file.** Never read a whole file, or a whole
+  result, into memory on the command line path.
+- **Row-by-row statements are streamed; everything else is loaded into a
+  temporary on-disk database.** The check that decides must stay conservative:
+  if a statement is not provably row-by-row, load it. Both paths must return
+  identical rows, and `tests/test_stream.py` compares them.
+- **Column types come from the first 1,000 rows**, with `-t` / `text=` to keep
+  a column as text. Do not switch to typing each value on its own (the awk
+  behaviour) or to reading the file twice.
+- **Speed is secondary to predictability**, but measure before and after any
+  change to the read or query path with `python tools/benchmark.py`.
+
+### Versions and releases
+
+- **Versions are `MAJOR.MINOR.PATCH`**, no suffixes, raised one step at a
+  time. The only place the version is written is `__version__` in
+  `datapy/__init__.py`.
+- **One long-lived branch, `master`.** No release branch and no Pages branch.
+- **Each deploy target deploys only when its own files change.** A merge that
+  changes the package publishes to PyPI; a merge that changes the docs
+  redeploys the site; anything else deploys nothing. The path lists are in
+  `tools/ci.py` and mirrored in `.github/labeler.yml`: change both together.
+- **A pull request that changes the package must raise the version** and add
+  a `CHANGELOG.md` section for it; a check on the pull request enforces this.
+- **PyPI gets exactly the wheel the checks built and tested**, through
+  trusted publishing. No API tokens, and no publishing from a laptop.
+- **There is no TestPyPI step.** The name `datapy` on TestPyPI belongs to
+  someone else.
+- **The site is rendered from the markdown in the repository.** Never write
+  content inside `site/`; it holds only the Eleventy config, layout and CSS.
+
+## Process for every change
+
+1. Work on a feature branch, never on `master`.
+2. Format with `black .`.
+3. Rebuild the generated docs with `python tools/gendocs.py`.
+4. Run `pytest`. It also checks formatting, that the generated docs are
+   current, and that the examples in `docs/` still produce the output shown.
+5. Add a line to `CHANGELOG.md` for anything a user would notice.
+6. If anything under `datapy/`, or `pyproject.toml`, changed, the version must
+   go up. Propose patch, minor or major to the maintainer and let them choose;
+   see "Versions" in CONTRIBUTING.md.
+7. One distinct change per commit, with a message that says why.
+
+### Documentation
+
+- A docstring on a public name, and the help text of a flag, are the
+  documentation. `docs/python-api.md` and `docs/cli.md` are generated from
+  them; never edit those two files by hand.
+- Hand-written pages live in `docs/` and are linked from `docs/README.md`.
+- State only what was run or measured. Figures in `docs/performance.md` come
+  from `tools/benchmark.py`.
+
+### Tests
+
+- A behaviour change comes with a test. A new command line form needs both a
+  test that it works and a test for the usage error when it is misused.
+- A statement shape that affects streaming goes in the lists in
+  `tests/test_stream.py`, so both paths are compared.
+
+## Boundaries
+
+- **Do not push, open pull requests, tag, or publish.** The maintainer does
+  every remote write and every release. Releases go to PyPI only through
+  `.github/workflows/ci.yml`.
+- **Do not pick a version number yourself.** A package change needs a bump,
+  but the maintainer decides which one.
+- **This file is not shipped.** `AGENTS.md`, `docs/`, `tools/`, `site/` and
+  `.github/` stay out of the built package; `MANIFEST.in` enforces that. Keep it that way
+  if the packaging changes.
+- **Update this file** when the maintainer makes a new decision of the kind
+  listed above, in the same commit as the change that implements it.

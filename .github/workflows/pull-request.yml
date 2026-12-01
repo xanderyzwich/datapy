@@ -1,0 +1,49 @@
+# Runs on every pull request: the checks, a test build of the package, and,
+# depending on what the pull request touches, the version check and a test
+# build of the site. Nothing is published from here.
+name: Pull request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: What does this change?
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.changes.outputs.package }}
+      site: ${{ steps.changes.outputs.site }}
+    steps:
+      # The checkout is the merge of the pull request into its base, so its
+      # first parent is the base branch.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: python3 tools/ci.py changes HEAD^1 HEAD
+
+  version:
+    name: Version is raised
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - run: python3 tools/ci.py version HEAD^1
+
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    uses: ./.github/workflows/site.yml

@@ -1,0 +1,231 @@
+import io
+import subprocess
+import sys
+
+import pytest
+
+from datapy.cli import main
+
+
+@pytest.fixture
+def people(tmp_path, monkeypatch):
+    (tmp_path / "people.csv").write_text("name,age\nAnn,49\nBob,7\nCy,101\n")
+    monkeypatch.chdir(tmp_path)
+    return "people.csv"
+
+
+def test_select_all(people, capsys):
+    assert main(["-sa", "people.csv"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\nBob,7\nCy,101\n"
+
+
+def test_where_and_order(people, capsys):
+    assert main(["-sa", "people.csv", "-w", "age > 40", "-o", "age desc"]) == 0
+    assert capsys.readouterr().out == "name,age\nCy,101\nAnn,49\n"
+
+
+def test_clause_flags_work_in_any_order(people, capsys):
+    assert main(["-l", "1", "-o", "age", "-sa", "people.csv", "-w", "age > 8"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\n"
+
+
+def test_group(people, capsys):
+    assert main(["-s", "age > 40, count(*)", "people.csv", "-g", "age > 40"]) == 0
+    assert capsys.readouterr().out == "age > 40,count(*)\n0,1\n1,2\n"
+
+
+def test_long_clause_flags(people, capsys):
+    argv = ["--select", "name", "people.csv", "--where", "age < 100"]
+    assert main(argv + ["--order", "name desc", "--limit", "1"]) == 0
+    assert capsys.readouterr().out == "name\nBob\n"
+
+
+def test_repeated_where_requires_every_condition(people, capsys):
+    assert (
+        main(["-sa", "people.csv", "-w", "age > 8 or age < 0", "-w", "age < 100"]) == 0
+    )
+    assert capsys.readouterr().out == "name,age\nAnn,49\n"
+
+
+def test_repeated_order(people, capsys):
+    assert main(["-s", "name", "people.csv", "-o", "age > 40", "-o", "name desc"]) == 0
+    assert capsys.readouterr().out == "name\nBob\nCy\nAnn\n"
+
+
+def test_clause_keyword_inside_the_value_is_tolerated(people, capsys):
+    assert (
+        main(["-sa", "people.csv", "-w", "where age > 100", "-o", "ORDER BY age"]) == 0
+    )
+    assert capsys.readouterr().out == "name,age\nCy,101\n"
+
+
+def test_a_cluster_can_end_with_a_clause_flag(people, capsys):
+    assert main(["-saw", "age > 100", "people.csv"]) == 0
+    assert capsys.readouterr().out == "name,age\nCy,101\n"
+
+
+def test_query_flag_takes_the_clauses_as_one_string(people, capsys):
+    assert main(["-sa", "people.csv", "-q", "where age > 40 ORDER  BY age desc"]) == 0
+    assert capsys.readouterr().out == "name,age\nCy,101\nAnn,49\n"
+
+
+def test_select_columns(people, capsys):
+    assert main(["-s", "age, $1", "people.csv", "-w", "name = 'Bob'"]) == 0
+    assert capsys.readouterr().out == "age,name\n7,Bob\n"
+
+
+def test_long_flags_and_any_order_of_short_flags(people, capsys):
+    assert main(["--file", "--select", "--all", "people.csv", "-l", "1"]) == 0
+    assert main(["-afs", "people.csv", "-l", "1"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\n" * 2
+
+
+def test_statement_as_one_argument(people, capsys):
+    assert main(["select name from people.csv where age > 40"]) == 0
+    assert capsys.readouterr().out == "name\nAnn\nCy\n"
+
+
+def test_file_name_with_spaces(tmp_path, monkeypatch, capsys):
+    (tmp_path / "my people.csv").write_text("name\nAnn\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["-sa", "my people.csv"]) == 0
+    assert capsys.readouterr().out == "name\nAnn\n"
+
+
+def test_options_may_follow_the_arguments(people, capsys):
+    assert main(["-sa", "people.csv", "-d", ",", "-l", "1"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\n"
+
+
+def test_double_dash_ends_the_options(people, capsys):
+    assert main(["-s", "-l", "1", "--", "-age", "people.csv"]) == 0
+    assert capsys.readouterr().out == "-age\n-49\n"
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["-a", "people.csv"], "needs -s/--select"),
+        (["-sa", "people.csv", "where age > 40"], "unexpected argument"),
+        (["-sa", "from", "people.csv"], "unexpected argument"),
+        (["-sa", "people.csv", "-q", "where a > 1", "-l", "1"], "one or the other"),
+        (["-sa", "people.csv", "-q", "age > 40"], "must start with where"),
+        (["-sa", "people.csv", "-w"], "expected one argument"),
+        (["-sa", "people.csv", "-w", "where "], "-w needs a value"),
+        (["-sa", "people.csv", "-l", "ten"], "invalid int value"),
+        (["-sa", "people.csv", "-l", "-1"], "cannot be negative"),
+        (["-w", "age > 40", "select * from people.csv"], "need -s/--select"),
+        (["-s", "people.csv"], "missing FILE"),
+        (["-s", " ", "people.csv"], "COLUMNS is empty"),
+        (["select", "name", "from", "people.csv"], "must be one argument"),
+        (["--bogus", "select 1"], "unrecognized arguments"),
+    ],
+)
+def test_usage_errors_exit_2(people, capsys, monkeypatch, argv, message):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    with pytest.raises(SystemExit) as exit_info:
+        main(argv)
+    assert exit_info.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert message in captured.err
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_help(capsys, flag):
+    with pytest.raises(SystemExit) as exit_info:
+        main([flag])
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    for expected in (
+        "usage: datapy -sa",
+        "--select",
+        "--all",
+        "--where",
+        "--order",
+        "--query",
+        "examples:",
+        "exit status",
+    ):
+        assert expected in out
+
+
+@pytest.mark.parametrize("flag", ["-V", "--version"])
+def test_version(capsys, flag):
+    with pytest.raises(SystemExit) as exit_info:
+        main([flag])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.startswith("datapy ")
+
+
+def test_standard_input(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\nBob,7\n"))
+    assert main(["-sa", "-", "-w", "$2 > 40"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\n"
+
+
+def test_file_can_be_left_out_when_input_is_piped(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\nBob,7\n"))
+    assert main(["-sa", "-w", "age > 40"]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\nBob,7\n"))
+    assert main(["-s", "name", "-o", "name desc"]) == 0
+    assert capsys.readouterr().out == "name,age\nAnn,49\nname\nBob\nAnn\n"
+
+
+def test_text_flag_keeps_a_column_as_text(tmp_path, monkeypatch, capsys):
+    (tmp_path / "t.csv").write_text("id,n\n7,1\n10,2\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["-s", "id", "t.csv", "-o", "id"]) == 0
+    assert main(["-s", "id", "t.csv", "-o", "id", "-t", "id, $2"]) == 0
+    assert capsys.readouterr().out == "id\n7\n10\nid\n10\n7\n"
+
+
+def test_rows_before_an_error_are_still_written(tmp_path, monkeypatch, capsys):
+    lines = ["a,b"] + ["1,2"] * 1500 + ["1,2,3"]
+    (tmp_path / "t.csv").write_text("\n".join(lines) + "\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["-sa", "t.csv"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.count("\n") == 1501
+    assert "line 1502 has 3 fields" in captured.err
+
+
+def test_empty_standard_input(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert main(["-sa", "-"]) == 1
+    assert "standard input is empty" in capsys.readouterr().err
+
+
+def test_no_header_and_tab_delimiter(tmp_path, monkeypatch, capsys):
+    (tmp_path / "t.tsv").write_text("Ann\t49\nBob\t7\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["-H", "-d", "\\t", "-s", "$1", "t.tsv", "-w", "$2 < 10"]) == 0
+    assert capsys.readouterr().out == "Bob\n"
+
+
+def test_error_goes_to_stderr(people, capsys):
+    assert main(["-sa", "nope.csv"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("datapy: error: cannot read nope.csv")
+
+
+def test_invalid_sql_exits_1(people, capsys):
+    assert main(["-sa", "people.csv", "-w", "nope = 1"]) == 1
+    assert "no such column" in capsys.readouterr().err
+
+
+def test_no_arguments_prints_help(capsys):
+    assert main([]) == 2
+    assert "usage: datapy" in capsys.readouterr().err
+
+
+def test_python_dash_m(people):
+    done = subprocess.run(
+        [sys.executable, "-m", "datapy", "-sa", "people.csv", "-l", "1"],
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0
+    assert done.stdout == "name,age\nAnn,49\n"

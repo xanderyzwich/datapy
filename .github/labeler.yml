@@ -1,0 +1,43 @@
+# Keep the "release" and "site" globs in step with PACKAGE_PATHS and
+# SITE_PATHS in tools/ci.py: they describe the same two deploy targets.
+
+# Merging this publishes a new version to PyPI.
+release:
+  - changed-files:
+      - any-glob-to-any-file:
+          - datapy/**
+          - pyproject.toml
+          - MANIFEST.in
+          - LICENSE.txt
+
+# Merging this redeploys the documentation site.
+site:
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/**
+          - site/**
+          - README.md
+          - CHANGELOG.md
+          - CONTRIBUTING.md
+
+cli:
+  - changed-files:
+      - any-glob-to-any-file:
+          - datapy/cli.py
+          - datapy/__main__.py
+
+engine:
+  - changed-files:
+      - any-glob-to-any-file:
+          - datapy/_*.py
+          - datapy/__init__.py
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file: tests/**
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - tools/**
