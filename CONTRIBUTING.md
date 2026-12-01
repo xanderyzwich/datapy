@@ -61,3 +61,17 @@ new option that changes how an operation behaves is a modifier. Every flag has
 a long form. Results go to standard output and errors to standard error. Exit
 status 1 means the query or file was invalid, 2 means the command itself was
 used wrongly.
+
+## Releasing
+
+Releases are published by `.github/workflows/ci.yml`, never from a laptop, so
+nothing reaches PyPI without passing the formatting, docs and test checks.
+
+1. Set `__version__` in `datapy/__init__.py` and date the entry in
+   `CHANGELOG.md`.
+2. Merge to `master`.
+3. Publish a GitHub release whose tag is `v` plus the version, e.g. `v0.2.0`.
+
+The workflow uses PyPI trusted publishing, which needs a one-time setup: on
+PyPI, add this repository and the `ci.yml` workflow as a trusted publisher for
+the `datapy` project, with the environment name `pypi`.
