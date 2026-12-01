@@ -1,0 +1,192 @@
+/* The datapy docs share the amber-phosphor terminal theme of
+   coreydmccarty.dev. The tokens below are the same values as that site's
+   stylesheet; change them in both places together. */
+@import "tailwindcss";
+@source "../_includes";
+
+@theme {
+  --color-night: #0b0a08;
+  --color-raised: #17140f;
+  --color-inset: #0f0d0a;
+  --color-edge: #2e2618;
+  --color-fg: #ede6d6;
+  --color-muted: #9a8f79;
+  --color-amber: #ffb000;
+  --color-amber-dim: #c98f2e;
+  --color-cyan: #7fd8d4;
+  --color-green: #8fbf6b;
+
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  --animate-blink: blink 1s step-end infinite;
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    scrollbar-color: var(--color-edge) var(--color-night);
+    scrollbar-width: thin;
+  }
+
+  html {
+    background: var(--color-night);
+  }
+
+  body {
+    background:
+      radial-gradient(ellipse at top, rgb(255 176 0 / 0.05), transparent 55%),
+      var(--color-night);
+  }
+
+  ::selection {
+    background-color: var(--color-amber);
+    color: #14110a;
+  }
+
+  a:focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+}
+
+/* Markdown is rendered without classes, so its elements are styled here. */
+@layer components {
+  .prose {
+    line-height: 1.7;
+  }
+
+  .prose > :first-child {
+    margin-top: 0;
+  }
+
+  .prose h1,
+  .prose h2,
+  .prose h3,
+  .prose h4 {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+
+  .prose h1 {
+    @apply mb-4 text-3xl text-amber;
+    text-shadow: 0 0 10px rgb(255 176 0 / 0.25);
+  }
+
+  .prose h2 {
+    @apply mt-10 mb-3 border-b border-dashed border-edge pb-1 text-xl;
+  }
+
+  .prose h2::before {
+    content: "## ";
+    @apply text-amber-dim;
+  }
+
+  .prose h3 {
+    @apply mt-8 mb-2 text-lg;
+  }
+
+  .prose h3::before {
+    content: "### ";
+    @apply text-amber-dim;
+  }
+
+  .prose p,
+  .prose ul,
+  .prose ol,
+  .prose pre,
+  .prose table {
+    @apply my-4;
+  }
+
+  .prose p,
+  .prose li {
+    max-width: 44em;
+  }
+
+  .prose ul {
+    @apply list-none pl-0;
+  }
+
+  .prose ul > li {
+    @apply relative pl-6;
+  }
+
+  .prose ul > li::before {
+    content: "-";
+    @apply absolute left-1 text-amber-dim;
+  }
+
+  .prose ol {
+    @apply list-decimal pl-8 marker:text-amber-dim;
+  }
+
+  .prose li {
+    @apply my-1;
+  }
+
+  .prose a {
+    @apply border-b border-dotted border-cyan font-medium text-cyan;
+  }
+
+  .prose a:hover {
+    @apply border-solid border-amber text-amber;
+  }
+
+  .prose strong {
+    @apply font-semibold text-fg;
+  }
+
+  .prose pre {
+    @apply overflow-x-auto rounded border border-edge bg-inset p-4 text-sm leading-relaxed;
+  }
+
+  .prose :not(pre) > code {
+    @apply rounded-sm border border-edge bg-inset px-1.5 py-0.5 text-[0.875em] text-amber;
+  }
+
+  .prose h1 code,
+  .prose h2 code,
+  .prose h3 code {
+    @apply border-0 bg-transparent p-0 text-[0.95em];
+  }
+
+  .prose table {
+    @apply block w-full border-collapse overflow-x-auto text-sm;
+  }
+
+  .prose th {
+    @apply border-b border-edge py-2 pr-6 text-left font-semibold text-amber;
+  }
+
+  .prose td {
+    @apply border-b border-edge py-2 pr-6 align-top;
+  }
+
+  .prose blockquote {
+    @apply my-5 border-l-[3px] border-amber-dim bg-raised px-5 py-4;
+  }
+
+  .prose hr {
+    @apply my-6 border-t border-dashed border-edge;
+  }
+}
+
+@media print {
+  header,
+  footer {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+}

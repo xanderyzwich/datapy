@@ -5,24 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% if page.url == "/" %}datapy{% else %}{{ title }} · datapy{% endif %}</title>
     <meta name="description" content="Query csv files with SQL from the command line or Python, without setting up a database.">
+    <!-- avoids a white flash before the stylesheet loads -->
+    <style>html{background:#0b0a08;}</style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ '/assets/site.css' | url }}">
   </head>
-  <body>
-    <header>
-      <a class="brand" href="{{ '/' | url }}">datapy</a>
-      <nav aria-label="Pages">
-        {%- for item in navigation %}
-        <a href="{{ item.url | url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.nav }}</a>
-        {%- endfor %}
-      </nav>
+  <body class="flex min-h-screen flex-col font-mono text-fg antialiased">
+    <header class="border-b border-edge bg-raised">
+      <div class="flex items-center justify-between gap-4 border-b border-dashed border-edge px-4 py-1.5 text-[0.7rem] tracking-widest text-muted uppercase">
+        <span class="max-sm:hidden">~/datapy</span>
+        <a class="whitespace-nowrap text-green hover:text-amber" href="{{ links.pypi }}">
+          <span class="mr-1 text-[0.6rem]" aria-hidden="true">&#9679;</span>v{{ version }} on pypi
+        </a>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+        <p class="font-semibold whitespace-nowrap">
+          <a class="hover:underline" href="{{ links.home }}" title="Corey McCarty's site"><span class="text-green">corey</span><span class="text-muted">@</span><span class="text-cyan">mccarty.dev</span></a><span class="text-muted">:</span><a class="text-amber hover:underline" href="{{ '/' | url }}">~/datapy</a><span class="text-muted">$</span>
+          <span class="inline-block animate-blink text-amber motion-reduce:animate-none" aria-hidden="true">_</span>
+        </p>
+        <nav class="flex flex-wrap gap-x-5 gap-y-1 text-sm sm:ml-auto" aria-label="Pages">
+          {%- for item in navigation %}
+          <a class="font-medium hover:text-cyan {% if item.url == page.url %}font-semibold text-amber{% else %}text-muted{% endif %}" href="{{ item.url | url }}"{% if item.url == page.url %} aria-current="page"{% endif %}><span class="text-edge" aria-hidden="true">--</span>{{ item.nav }}</a>
+          {%- endfor %}
+        </nav>
+        <nav class="flex gap-4 text-sm" aria-label="Project links">
+          <a class="text-muted hover:text-amber" href="{{ links.repository }}">github<span aria-hidden="true">&nbsp;&#8599;</span></a>
+          <a class="text-muted hover:text-amber" href="{{ links.pypi }}">pypi<span aria-hidden="true">&nbsp;&#8599;</span></a>
+        </nav>
+      </div>
     </header>
-    <main>
+
+    <main class="prose mx-auto w-full max-w-4xl flex-1 px-4 py-8">
       {{ content | safe }}
     </main>
-    <footer>
-      <a href="{{ repository }}/blob/master/{{ source }}">Edit this page on GitHub</a>
-      · <a href="https://pypi.org/project/datapy/">PyPI</a>
-      · Apache 2.0
+
+    <footer class="border-t border-edge bg-raised px-4 py-6 text-center text-sm text-muted">
+      <p class="mb-2 text-fg"><span class="text-green">corey</span>@<span class="text-cyan">mccarty.dev</span>:<span class="text-amber">~/datapy</span>$ pip install datapy</p>
+      <p class="flex flex-wrap justify-center gap-x-4 gap-y-1">
+        <a class="text-cyan hover:text-amber" href="{{ links.repository }}">Source on GitHub</a>
+        <a class="text-cyan hover:text-amber" href="{{ links.pypi }}">Package on PyPI</a>
+        <a class="text-cyan hover:text-amber" href="{{ links.repository }}/issues">Report an issue</a>
+        <a class="text-cyan hover:text-amber" href="{{ links.repository }}/blob/master/{{ source }}">Edit this page</a>
+      </p>
+      <p class="mt-2">A project by <a class="text-cyan hover:text-amber" href="{{ links.home }}">Corey McCarty</a> &middot; Apache 2.0 &middot; Built with <a class="text-cyan hover:text-amber" href="https://www.11ty.dev/">Eleventy</a></p>
     </footer>
   </body>
 </html>

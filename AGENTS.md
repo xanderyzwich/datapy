@@ -84,6 +84,12 @@ Do not reopen these without the maintainer asking.
   someone else.
 - **The site is rendered from the markdown in the repository.** Never write
   content inside `site/`; it holds only the Eleventy config, layout and CSS.
+- **The site matches coreydmccarty.dev.** It is styled with Tailwind using
+  that site's theme tokens (`site/styles/site.css`); do not restyle it
+  independently.
+- **The site, the repository and the PyPI page link to each other.** Keep the
+  links in `site/eleventy.config.js`, the top of `README.md` and
+  `[project.urls]` in `pyproject.toml` pointing at the same three places.
 
 ## Process for every change
 

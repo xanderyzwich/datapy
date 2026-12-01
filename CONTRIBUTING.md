@@ -130,6 +130,14 @@ the markdown already in the repository: `README.md`, `docs/*.md`,
 To add a page, write the markdown in `docs/` and list it in `PAGES` in
 `site/eleventy.config.js`.
 
+The site is styled with [Tailwind CSS](https://tailwindcss.com/) and shares
+the amber terminal theme of [coreydmccarty.dev](https://coreydmccarty.dev/).
+The colours and font are theme tokens at the top of `site/styles/site.css`;
+the layout in `site/_includes/page.njk` uses Tailwind classes, and the
+rendered markdown is styled by the `.prose` rules in the stylesheet. The
+header and footer link to the repository, the PyPI page and the main site;
+those addresses are `LINKS` in `site/eleventy.config.js`.
+
 ```sh
 cd site
 npm ci

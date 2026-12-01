@@ -2,6 +2,10 @@
 
 An intuitive lightweight file based database and query tool.
 
+[Documentation](https://coreydmccarty.dev/datapy/) ·
+[PyPI](https://pypi.org/project/datapy/) ·
+[Source](https://github.com/xanderyzwich/datapy)
+
   - Query csv files with SQL, without setting up a database
   - An approachable alternative to `grep` and `awk`: columns by name, flags
     you can guess

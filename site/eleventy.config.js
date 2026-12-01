@@ -1,6 +1,7 @@
 // Builds the documentation site from the markdown that already lives in the
 // repository. Nothing is written by hand for the site: the pages listed in
 // PAGES are copied into _content/ with their links rewritten, then rendered.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,17 +9,24 @@ import { fileURLToPath } from "node:url";
 const SITE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SITE, "..");
 const REPOSITORY = "https://github.com/xanderyzwich/datapy";
+// The places the project lives. The site, the repository and the PyPI page
+// each link to the other two.
+const LINKS = {
+  repository: REPOSITORY,
+  pypi: "https://pypi.org/project/datapy/",
+  home: "https://coreydmccarty.dev/",
+};
 const PATH_PREFIX = process.env.SITE_PATH_PREFIX || "/datapy/";
 
 // Repository file -> address on the site, in navigation order.
 const PAGES = {
-  "README.md": { url: "/", nav: "Home" },
-  "docs/cli.md": { url: "/cli/", nav: "Command line" },
-  "docs/python-api.md": { url: "/python-api/", nav: "Python API" },
-  "docs/sql-support.md": { url: "/sql-support/", nav: "What a query can do" },
-  "docs/performance.md": { url: "/performance/", nav: "Large files and pipes" },
-  "CHANGELOG.md": { url: "/changelog/", nav: "Changelog" },
-  "CONTRIBUTING.md": { url: "/contributing/", nav: "Contributing" },
+  "README.md": { url: "/", nav: "home" },
+  "docs/cli.md": { url: "/cli/", nav: "command-line" },
+  "docs/python-api.md": { url: "/python-api/", nav: "python" },
+  "docs/sql-support.md": { url: "/sql-support/", nav: "queries" },
+  "docs/performance.md": { url: "/performance/", nav: "large-files" },
+  "CHANGELOG.md": { url: "/changelog/", nav: "changelog" },
+  "CONTRIBUTING.md": { url: "/contributing/", nav: "contributing" },
   "docs/README.md": { url: "/docs/" },
 };
 
@@ -41,6 +49,24 @@ function rewriteLinks(markdown, source) {
       : `${REPOSITORY}/blob/master/${resolved}`;
     return `](${address}${anchor ? "#" + anchor : ""})`;
   });
+}
+
+// The released version, read from the package so the site never states it twice.
+function packageVersion() {
+  const source = fs.readFileSync(
+    path.join(REPO_ROOT, "datapy", "__init__.py"),
+    "utf8",
+  );
+  return source.match(/^__version__ = "([^"]+)"/m)[1];
+}
+
+// Tailwind reads the layout for the classes in use and writes one stylesheet.
+function buildStyles() {
+  execFileSync(
+    "npx",
+    ["@tailwindcss/cli", "-i", "styles/site.css", "-o", "_site/assets/site.css", "--minify"],
+    { cwd: SITE, stdio: ["ignore", "ignore", "inherit"] },
+  );
 }
 
 function prepareContent() {
@@ -69,8 +95,10 @@ function prepareContent() {
 
 export default function (eleventyConfig) {
   prepareContent();
-  eleventyConfig.addPassthroughCopy({ assets: "assets" });
-  eleventyConfig.addGlobalData("repository", REPOSITORY);
+  eleventyConfig.on("eleventy.after", buildStyles);
+  eleventyConfig.addWatchTarget("./styles/");
+  eleventyConfig.addGlobalData("links", LINKS);
+  eleventyConfig.addGlobalData("version", packageVersion());
   eleventyConfig.addGlobalData(
     "navigation",
     Object.values(PAGES).filter((page) => page.nav),
