@@ -19,6 +19,11 @@ __version__ = "0.2.0"
 from datapy._datafile import DataFile, Result, query
 from datapy._errors import DatapyError
 
+# Tracebacks and reprs show the public name, not the internal module.
+for _public in (DataFile, DatapyError, Result):
+    _public.__module__ = __name__
+del _public
+
 
 def open(path, *, header: bool = True, delimiter: str = ",") -> DataFile:
     """Open a file for querying. Use it in a `with` block.

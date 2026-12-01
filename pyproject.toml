@@ -24,7 +24,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest", "build", "black>=26,<27"]
+dev = ["pytest", "build", "black>=26,<27; python_version >= '3.10'"]
 
 [project.scripts]
 datapy = "datapy.cli:main"

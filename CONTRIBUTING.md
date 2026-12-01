@@ -1,0 +1,63 @@
+# Contributing
+
+## Setup
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+pip install -e '.[dev]'
+```
+
+The `dev` extra installs pytest, black and build. Datapy itself has no runtime
+dependencies, and that should stay true: anything a change needs at run time
+has to come from the Python standard library.
+
+## Before you commit
+
+```sh
+black .                    # format
+python tools/gendocs.py    # rebuild the generated docs
+pytest                     # tests, formatting check and docs checks
+```
+
+`pytest` fails if any file is not black-formatted, if a generated doc is out of
+date, or if an example in the hand-written docs no longer produces the output
+shown. To have black run on every commit, `pip install pre-commit` and run
+`pre-commit install`.
+
+## How the code is laid out
+
+| Path | Role |
+|---|---|
+| `datapy/__init__.py` | the entry point for Python code: the public names and nothing else |
+| `datapy/cli.py` | the entry point for the command line |
+| `datapy/__main__.py` | lets `python -m datapy` reach the command line |
+| `datapy/_*.py` | internals, free to change |
+| `tests/` | the test suite |
+| `docs/` | markdown documentation |
+| `tools/gendocs.py` | builds the generated docs |
+
+Two rules, both enforced by `tests/test_entry_points.py`:
+
+1. `cli.py` and `__init__.py` are the only modules without a leading underscore.
+2. `cli.py` imports only from the public `datapy` package, so the command line
+   can never do something a script cannot.
+
+## Documentation
+
+- A docstring on a public name is its documentation. `docs/python-api.md` is
+  generated from the docstrings, so write them in markdown.
+- The help text of a flag in `cli.py` is its documentation. `docs/cli.md` is
+  generated from the argument parser.
+- `docs/sql-support.md` is written by hand. Its `>>>` examples are run as
+  tests, against `docs/people.csv`.
+- Add a line to `CHANGELOG.md` for anything a user would notice.
+
+## Command line conventions
+
+Flags follow the `tar` pattern: exactly one operation flag (`-s` select) plus
+modifiers that combine with it (`-sa`). A new operation gets its own letter; a
+new option that changes how an operation behaves is a modifier. Every flag has
+a long form. Results go to standard output and errors to standard error. Exit
+status 1 means the query or file was invalid, 2 means the command itself was
+used wrongly.

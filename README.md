@@ -49,22 +49,10 @@ datapy "select * from people.csv where name = 'Ann'"
 datapy "select \$2 from people.csv where \$1 = 'Ann'"
 ```
 
-### Options
+### Flags
 
 Flags follow the `tar` pattern: one operation flag plus modifiers, and short
-flags combine.
-
-| Flag | Meaning |
-|---|---|
-| `-s`, `--select` | operation: select. The query starts after the word `select` |
-| `-a`, `--all` | with `-s`, select all columns. The query starts at `from` |
-| `-f`, `--file` | query a data file directly (currently the only mode, and the default) |
-| `-d`, `--delimiter` | field delimiter, e.g. `-d ';'` or `-d '\t'` (default `,`) |
-| `-H`, `--no-header` | the first line is data; columns are `$1`, `$2`, ... |
-| `-h`, `--help` | show the help and exit |
-| `-V`, `--version` | show the version and exit |
-
-These are equivalent:
+flags combine. These are equivalent:
 
 ```sh
 datapy 'select * from people.csv where age > 40'
@@ -78,18 +66,8 @@ Use `-` as the file name to read standard input:
 cat people.csv | datapy -sa from - where 'age > 40'
 ```
 
-The exit status is 0 on success, 1 if the query or file is invalid, and 2 on
-a usage error. Errors go to standard error.
-
-### What a query can do
-
-One file per query. The statement is run by SQLite, so `where`, `order by`,
-`group by`, `limit` and SQLite's built-in functions all work. Only `select`
-statements are allowed.
-
-A column is treated as numeric when every value in it is a number, so
-`age > 40` compares numbers rather than text. Values with leading zeros, such
-as zip codes, stay text.
+`datapy --help` lists every flag, as does the
+[command line reference](docs/cli.md).
 
 ### From Python
 
@@ -113,28 +91,23 @@ Statements are the same ones the command line accepts. Inside the block the
 `from` clause can name the file by its path, its file name (`people.csv`) or
 just its name without the extension (`people`).
 
-`datapy.open` takes the same options as the command line:
+Problems with a file or a statement raise `datapy.DatapyError`. The
+[Python API reference](docs/python-api.md) has the details.
 
-```python
-with datapy.open("export.txt", header=False, delimiter=";") as data:
-    data.query("select $1 from export where $2 > 100")
-```
+## What a query can do
 
-For a single query there is a one-line form that opens the file named in the
-statement:
+One `select` statement against one file. The statement is run by SQLite, so
+`where`, `order by`, `group by`, `limit` and SQLite's built-in functions all
+work. A column is treated as numeric when every value in it is a number, so
+`age > 40` compares numbers rather than text.
 
-```python
-rows = datapy.query("select name from people.csv where age > 40")
-```
-
-Problems with a file or a statement raise `datapy.DatapyError`.
+See [what a query can do](docs/sql-support.md) for the full rules and limits.
 
 ## Development
 
-```sh
-pip install -e '.[dev]'
-pytest
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the code layout and the
+checks that run before a release. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 Want to contribute? Great!
 
