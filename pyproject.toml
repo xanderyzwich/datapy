@@ -46,6 +46,9 @@ target-version = ["py310"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A test still running after this long gets every thread's stack written to
+# standard error, so a hang shows where it is waiting.
+faulthandler_timeout = 120
 
 [tool.coverage.run]
 source = ["datapy"]

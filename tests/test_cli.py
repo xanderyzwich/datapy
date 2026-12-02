@@ -287,13 +287,21 @@ def test_fields_holding_a_line_break_are_quoted_whatever_the_ending(ending, lega
 
 def piped(data: bytes, *arguments, **environment):
     """Run the real command with bytes on standard input."""
-    done = subprocess.run(
-        [sys.executable, "-m", "datapy", *arguments],
-        input=data,
-        capture_output=True,
-        cwd=pathlib.Path(__file__).resolve().parent.parent,
-        env={**os.environ, **environment},
-    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "datapy", *arguments],
+            input=data,
+            capture_output=True,
+            cwd=pathlib.Path(__file__).resolve().parent.parent,
+            env={**os.environ, **environment},
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired as hung:
+        # Fail with what the command did say, instead of waiting for it.
+        pytest.fail(
+            f"datapy {arguments} was still running after {hung.timeout} s;"
+            f" input={data!r}, stdout={hung.stdout!r}, stderr={hung.stderr!r}"
+        )
     assert done.stderr == b"", done.stderr.decode()
     return done.stdout
 
