@@ -9,7 +9,18 @@ PACKAGE = pathlib.Path(datapy.__file__).parent
 
 
 def test_public_names():
-    for name in ("open", "query", "DataFile", "Result", "DatapyError", "__version__"):
+    for name in (
+        "open",
+        "query",
+        "stream",
+        "schema_of",
+        "DataFile",
+        "Result",
+        "Schema",
+        "Stream",
+        "DatapyError",
+        "__version__",
+    ):
         assert hasattr(datapy, name)
     assert "open" not in datapy.__all__
 

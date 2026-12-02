@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "eleventy",
+    "test": "node --test scripts/sitemap.test.cjs",
     "serve": "eleventy --serve"
   },
   "devDependencies": {

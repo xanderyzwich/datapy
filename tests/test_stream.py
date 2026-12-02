@@ -128,9 +128,12 @@ def test_types_come_from_the_first_rows(tmp_path, monkeypatch):
     result = rows(datapy.query(f"select id, code from {path}"))
     # Whatever the sample decided, values come back as they are in the file.
     assert result == [("1", "10"), ("2", "20"), ("3", "30"), ("x", "007"), ("5", None)]
-    # Both columns looked numeric in the sample, so they compare as numbers.
+    # Both columns looked numeric in the sample, so they compare as numbers,
+    # and the later "x" is not a number, so it compares as empty.
     assert rows(datapy.query(f"select code from {path} where code < 8")) == [("007",)]
-    assert rows(datapy.query(f"select code + 0 from {path} where id = 'x'")) == [(7,)]
+    result = datapy.query(f"select id, code + 0 from {path} where id is null")
+    assert rows(result) == [("x", 7)]
+    assert result.unfit == {"id": 1}
 
 
 def test_text_keeps_a_column_as_text(tmp_path, monkeypatch):

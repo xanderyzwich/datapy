@@ -14,13 +14,14 @@ The command line entry point is `datapy.cli`, which uses only the names
 exported here.
 """
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 from datapy._datafile import DataFile, Result, Stream, query, stream
 from datapy._errors import DatapyError
+from datapy._schema import Schema, schema_of
 
 # Tracebacks and reprs show the public name, not the internal module.
-for _public in (DataFile, DatapyError, Result, Stream):
+for _public in (DataFile, DatapyError, Result, Schema, Stream, schema_of):
     _public.__module__ = __name__
 del _public
 
@@ -28,15 +29,17 @@ del _public
 def open(
     path,
     *,
-    header: bool = True,
-    delimiter: str = ",",
+    header: bool | None = None,
+    delimiter: str | None = None,
     text=(),
     skip_bad_rows: bool = False,
+    schema=None,
+    typed: bool | None = None,
 ) -> DataFile:
     """Open a file for querying. Use it in a `with` block.
 
     Returns a `DataFile`; see that class for what `header`, `delimiter`,
-    `text` and `skip_bad_rows` mean.
+    `text`, `skip_bad_rows`, `schema` and `typed` mean.
     """
     return DataFile(
         path,
@@ -44,6 +47,8 @@ def open(
         delimiter=delimiter,
         text=text,
         skip_bad_rows=skip_bad_rows,
+        schema=schema,
+        typed=typed,
     )
 
 
@@ -52,8 +57,10 @@ __all__ = [
     "DataFile",
     "DatapyError",
     "Result",
+    "Schema",
     "Stream",
     "query",
+    "schema_of",
     "stream",
     "__version__",
 ]

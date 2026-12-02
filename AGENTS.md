@@ -23,7 +23,9 @@ Do not reopen these without the maintainer asking.
 - **No runtime dependencies.** Only the Python standard library. Development
   tools go in the `dev` extra.
 - **Read-only.** Only `select` statements run. Datapy never modifies a data
-  file or writes anything else on a user's behalf.
+  file. The one file it writes is a schema, and only to a name the user
+  gives (`--schema-of FILE SCHEMA`, `Schema.save()`): never over an existing
+  file without `--force`, and never over the data file.
 - **SQLite is the engine.** Statements are executed by the standard library's
   `sqlite3`, not by a hand-written evaluator.
 - **One file per query.** Joins across files are not supported yet.
@@ -77,6 +79,9 @@ Do not reopen these without the maintainer asking.
 - **A row must have one field per column.** Too few or too many stops the
   query; `-k` / `skip_bad_rows` skips and counts such rows. Never pad or
   truncate a row to make it fit.
+- **A value that is not a number in a numeric column is empty in the number
+  form**, so it never matches a comparison or sorts among numbers, and it is
+  counted (`unfit`) and reported. Its text form is unchanged.
 - **An empty field is null in every column**, and a column compared with `''`
   is read as `is null`.
 - **Statements are read through the tokenizer in `_statement.py`.** Do not
@@ -112,6 +117,29 @@ Do not reopen these without the maintainer asking.
   links in `site/eleventy.config.js`, the top of `README.md` and
   `[project.urls]` in `pyproject.toml` pointing at the same three places.
 
+## Maintainer setup and release operations
+
+Not for contributors, and not published: this file is kept out of the site
+and the package.
+
+One-time settings, on GitHub and PyPI rather than in the repository:
+
+1. **PyPI**: on the `datapy` project, add a trusted publisher for this
+   repository with workflow `main.yml` and environment `pypi`.
+2. **GitHub environments**: create `pypi` (add the maintainer as a required
+   reviewer, to approve each upload). `github-pages` is created automatically.
+3. **GitHub Pages**: set the source to "GitHub Actions".
+4. **Branch protection** on `master`: require a pull request, and require the
+   one status check "All checks passed". It passes only when every other check
+   on the pull request has passed or was not needed (the version check on a
+   docs-only change, say), so the list never has to change when a job does.
+
+If a publish or deploy fails part-way, run the **Main** workflow by hand from
+the Actions tab: it publishes the current version if PyPI does not have it
+yet, and redeploys the site. If only the GitHub release failed after the
+upload succeeded, use **Re-run failed jobs** on that run instead: the release
+is its own job, so that re-runs it alone with the files that were published.
+
 ## Process for every change
 
 1. Work on a feature branch, never on `master`.
@@ -127,6 +155,17 @@ Do not reopen these without the maintainer asking.
 
 ### Documentation
 
+- **Everything on the site is public.** `README.md`, `CHANGELOG.md`,
+  `CONTRIBUTING.md` and the pages in `docs/` are published; the list is
+  `PAGES` in `site/eleventy.config.js`. `docs/cli.md` and
+  `docs/python-api.md` are generated from docstrings and flag help, so those
+  are public too, and so is the package's own `README.md` on PyPI. Write all
+  of it for a user who has never seen this repository: no private paths,
+  names or tokens, no internal decisions, and nothing addressed to agents or
+  to the maintainer. That belongs in this file. Adding a file to `PAGES`
+  publishes it, so read its text first. `CONTRIBUTING.md` is for people who
+  change the code: setup, layout, checks and conventions; repository and
+  PyPI settings are not.
 - A docstring on a public name, and the help text of a flag, are the
   documentation. `docs/python-api.md` and `docs/cli.md` are generated from
   them; never edit those two files by hand.
@@ -148,7 +187,7 @@ Do not reopen these without the maintainer asking.
 
 - **Do not push, open pull requests, tag, or publish.** The maintainer does
   every remote write and every release. Releases go to PyPI only through
-  `.github/workflows/ci.yml`.
+  `.github/workflows/main.yml`.
 - **Do not pick a version number yourself.** A package change needs a bump,
   but the maintainer decides which one.
 - **This file is not shipped.** `AGENTS.md`, `docs/`, `tools/`, `site/` and

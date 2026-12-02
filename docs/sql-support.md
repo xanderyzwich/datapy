@@ -94,6 +94,12 @@ A column of very long whole numbers, such as 20-digit ids, is compared digit
 for digit rather than rounded. Sorting or grouping by such a column is slower
 than by an ordinary number.
 
+A value that is not a number, in a column that is numeric in its first 1,000
+rows (an `N/A` on row 5,000, say), is treated as empty when comparing,
+sorting and calculating, so `age > 60` never matches it. It is still returned
+as written. The command line reports how many it found; in Python the count
+is `unfit` on the result.
+
 If a column only looks numeric in its first 1,000 rows, compare it as text
 with `-t` on the command line or `text=` in Python:
 
@@ -166,13 +172,64 @@ the path it was opened with, the file name, or the name without its extension:
 
 ```
 
+## Schemas
+
+A schema says what each column of a file is, so that its types are declared
+rather than guessed from the first 1,000 rows. Make one from a file, edit it
+if the first rows were not typical, and reuse it for that file or for every
+file of the same shape, such as a monthly export:
+
+```sh
+datapy --schema-of orders-2026-11.csv orders.json
+datapy -sa orders-2026-12.csv --schema orders.json -w 'amount > 990'
+```
+
+`--schema-of` will not replace an existing file without `--force`; `-` as
+the file name prints the schema instead. A saved schema is JSON with one
+column to a line:
+
+```json
+{
+  "delimiter": ",",
+  "header": true,
+  "columns": [
+    {"name": "id", "type": "integer"},
+    {"name": "amount", "type": "decimal"},
+    {"name": "zip", "type": "text"}
+  ]
+}
+```
+
+The types are `text`, `integer` (a whole number of any size) and `decimal`.
+The file's columns must be the schema's, in any order. For a file without a
+header line (`"header": false`) the schema names the columns.
+
+In Python, `datapy.schema_of()` makes a schema and `schema=` uses one, as a
+`Schema`, a dict, or the file name of a saved one. With a schema, a numeric
+column selected on its own comes back as a number: an `int`, or a
+`decimal.Decimal` that keeps the written form. A value that is not a number
+comes back as `None`.
+
+```python
+>>> schema = datapy.schema_of("people.csv")
+>>> schema.columns
+{'name': 'text', 'age': 'integer', 'job': 'text', 'zip': 'text'}
+>>> with datapy.open("people.csv", schema=schema) as typed:
+...     [tuple(row) for row in typed.query("select name, age from people where age > 40")]
+[('Ann', 49), ('Cy', 101)]
+
+```
+
+Pass `typed=False` to keep strings. On the command line values are always
+written out as they are in the file.
+
 ## Limits
 
 - One file per query. Joins across files are not supported yet.
 - Memory use does not grow with the file, but a query that sorts, groups or
   counts needs temporary disk space about the size of the file. See
   [large files, pipes and memory](performance.md).
-- Column types are decided from the first 1,000 rows.
+- Without a schema, column types are decided from the first 1,000 rows.
 - Files and piped input are read as UTF-8. A byte that is not valid UTF-8 is
   read as Windows-1252, which is what Excel writes, so those files work too;
   a file in some other older encoding will come out with wrong characters

@@ -11,6 +11,7 @@ the code is the single source of truth for both. Standard library only.
 
 from __future__ import annotations
 
+import difflib
 import inspect
 import pathlib
 import sys
@@ -64,7 +65,11 @@ def cli_reference() -> str:
 def _annotation(value) -> str:
     if value is inspect.Parameter.empty:
         return ""
-    return value if isinstance(value, str) else getattr(value, "__name__", str(value))
+    if isinstance(value, str):
+        return value
+    # Only a plain class is named by its __name__. Python 3.14 also gives
+    # `X | None` a __name__ ("Union"), which would hide what it holds.
+    return value.__name__ if isinstance(value, type) else str(value)
 
 
 def signature(obj) -> str:
@@ -109,6 +114,10 @@ def api_reference() -> str:
         if inspect.isfunction(member) and not name.startswith("_"):
             out += _entry("###", f"DataFile.{name}", member)
     out += _entry("##", "datapy.Result", datapy.Result)
+    out += _entry("##", "datapy.schema_of", datapy.schema_of)
+    out += _entry("##", "datapy.Schema", datapy.Schema)
+    for name in ("load", "from_dict", "save", "to_dict", "to_json"):
+        out += _entry("###", f"Schema.{name}", getattr(datapy.Schema, name))
     out += ["", "## `datapy.Stream`", "", inspect.getdoc(datapy.Stream)]
     out += _entry("###", "Stream.close", datapy.Stream.close)
     out += ["", "## `datapy.DatapyError`", "", inspect.getdoc(datapy.DatapyError)]
@@ -127,8 +136,17 @@ def main(argv: list[str]) -> int:
     for path, render in GENERATED.items():
         text = render()
         if check:
-            if not path.exists() or path.read_text(encoding="utf-8") != text:
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            if current != text:
                 stale.append(path.relative_to(ROOT))
+                sys.stderr.writelines(
+                    difflib.unified_diff(
+                        current.splitlines(keepends=True),
+                        text.splitlines(keepends=True),
+                        f"{path.name} (committed)",
+                        f"{path.name} (generated)",
+                    )
+                )
         else:
             path.write_text(text, encoding="utf-8")
             print(f"wrote {path.relative_to(ROOT)}")

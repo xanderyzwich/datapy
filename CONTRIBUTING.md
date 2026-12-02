@@ -30,9 +30,6 @@ shown. To have black run on every commit, `pip install pre-commit` and run
 `fail_under` figure in `pyproject.toml`. The checks on a pull request run it
 this way, so new code needs tests that reach it.
 
-AI coding agents should read [AGENTS.md](AGENTS.md) first: it lists the
-decisions that are settled and the process to follow.
-
 ## How the code is laid out
 
 | Path | Role |
@@ -123,12 +120,6 @@ docs-only pull request neither needs a version nor publishes anything. The
 path lists live in `tools/ci.py` (and are mirrored in `.github/labeler.yml`);
 `python tools/ci.py changes master HEAD` shows what a branch would trigger.
 
-If a publish or deploy fails part-way, run the **Main** workflow by hand from
-the Actions tab: it publishes the current version if PyPI does not have it
-yet, and redeploys the site. If only the GitHub release failed after the
-upload succeeded, use **Re-run failed jobs** on that run instead: the release
-is its own job, so that re-runs it alone with the files that were published.
-
 ## The documentation site
 
 `site/` holds a small [Eleventy](https://www.11ty.dev/) project that renders
@@ -156,22 +147,16 @@ rendered markdown is styled by the `.prose` rules in the stylesheet. The
 header and footer link to the repository, the PyPI page and the main site;
 those addresses are `LINKS` in `site/eleventy.config.js`.
 
+The build also writes `sitemap.xml`, which the main site lists in its sitemap
+index, so search engines find these pages through
+<https://coreydmccarty.dev/sitemap_index.xml>. It lists the pages in `PAGES`
+and nothing else. Each date is when that page's source file last changed in
+git, so the site workflow fetches the full history instead of the latest
+commit. `site/scripts/sitemap.cjs` is shared with other sites: change it
+upstream, never in this copy. `npm test` runs its tests.
+
 ```sh
 cd site
 npm ci
 npm run serve
 ```
-
-## One-time repository setup
-
-These are settings on GitHub and PyPI, not files in the repository:
-
-1. **PyPI**: on the `datapy` project, add a trusted publisher for this
-   repository with workflow `main.yml` and environment `pypi`.
-2. **GitHub environments**: create `pypi` (add yourself as a required reviewer
-   to approve each upload). `github-pages` is created automatically.
-3. **GitHub Pages**: set the source to "GitHub Actions".
-4. **Branch protection** on `master`: require a pull request, and require the
-   one status check "All checks passed". It passes only when every other check
-   on the pull request has passed or was not needed (the version check on a
-   docs-only change, say), so the list never has to change when a job does.

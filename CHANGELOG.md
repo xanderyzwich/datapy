@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- `datapy.schema_of()` describes a file's columns and their types as a
+  `datapy.Schema`, which can be saved as JSON, edited, and loaded again
+  with `Schema.load()`.
+- `schema=` on `datapy.open()`, `datapy.query()` and `datapy.stream()`
+  reads a file with the schema's column types instead of guessing them from
+  its first 1,000 rows, and with its delimiter and header. The file's
+  columns must match the schema's, in any order.
+- With a schema, a numeric column selected on its own comes back to Python as
+  an `int` or a `decimal.Decimal` (which keeps the written form, such as
+  `Decimal("10.50")`), and a value that is not a number as `None`.
+  `typed=False` keeps strings; `typed=True` gives numbers without a schema.
+- `datapy --schema-of FILE SCHEMA` writes FILE's schema to the file SCHEMA,
+  or prints it when SCHEMA is `-`. It will not replace an existing file
+  without `--force`, nor write over the data file.
+- `--schema SCHEMA` reads a file with a saved schema's types, delimiter and
+  header. Values are still written out exactly as they are in the file.
+
+### Changed
+
+- A value that is not a number in a numeric column (an `N/A` after the first
+  1,000 rows, say) is treated as empty when comparing, sorting and
+  calculating. It used to sort above every number, so `-w 'age > 60'`
+  matched it and `max(age)` could return it. It is still returned as
+  written. The command line reports how many there were; in Python the count
+  is `unfit` on the result.
+
 ## 0.2.2
 
 ### Fixed

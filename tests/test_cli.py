@@ -9,6 +9,7 @@ import threading
 
 import pytest
 
+import datapy
 import datapy.cli
 from datapy.cli import main
 
@@ -283,6 +284,109 @@ def test_fields_holding_a_line_break_are_quoted_whatever_the_ending(ending, lega
     )
     # And it reads back as the same rows.
     assert list(csv.reader(io.StringIO(out.getvalue(), newline=""))) == rows
+
+
+def test_values_that_are_not_numbers_are_reported(tmp_path, capsys):
+    path = tmp_path / "t.csv"
+    path.write_text("n,m\n1,1\n2,2\n" + "N/A,x\n" * 2)
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr("datapy._reader.SAMPLE_ROWS", 2)
+        assert main(["-sa", str(path), "-w", "n > 1 or m > 1"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "n,m\n2,2\n"
+        assert captured.err == (
+            "datapy: 2 values are not numbers in column 'n', so treated as empty\n"
+            "datapy: 2 values are not numbers in column 'm', so treated as empty\n"
+        )
+        assert main(["-sa", str(path)]) == 0  # nothing compared, nothing checked
+        assert capsys.readouterr().err == ""
+
+
+def test_schema_of_writes_a_schema_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "orders.csv").write_text("id;amount;zip\n1;10.50;01234\n")
+    expected = datapy.schema_of("orders.csv", delimiter=";").to_json()
+    assert main(["--schema-of", "orders.csv", "orders.json", "-d", ";"]) == 0
+    assert (tmp_path / "orders.json").read_text() == expected
+    assert capsys.readouterr() == ("", "")
+    # Printed with -, as for testing or comparing with a saved one.
+    assert main(["--schema-of", "orders.csv", "-", "-d", ";", "-t", "id"]) == 0
+    assert '{"name": "id", "type": "text"}' in capsys.readouterr().out
+
+
+def test_schema_of_keeps_an_existing_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("a\n1\n")
+    (tmp_path / "t.json").write_text("edited by hand")
+    assert main(["--schema-of", "t.csv", "t.json"]) == 1
+    assert "t.json already exists" in capsys.readouterr().err
+    assert (tmp_path / "t.json").read_text() == "edited by hand"
+    assert main(["--schema-of", "t.csv", "t.json", "--force"]) == 0
+    assert '"integer"' in (tmp_path / "t.json").read_text()
+    assert main(["--schema-of", "missing.csv", "x.json"]) == 1
+    assert "cannot read missing.csv" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        (["--schema-of", "t.csv"], "expected --schema-of FILE SCHEMA"),
+        (["--schema-of", "t.csv", "a", "b"], "expected --schema-of FILE SCHEMA"),
+        (["--schema-of", "-sa", "t.csv", "x"], "expected --schema-of FILE SCHEMA"),
+        (["--schema-of", "t.csv", "x", "-w", "a > 1"], "do not apply to --schema-of"),
+        (["--schema-of", "t.csv", "t.csv", "--force"], "t.csv is the data file"),
+        (["-sa", "t.csv", "--force"], "--force only applies to --schema-of"),
+    ],
+)
+def test_schema_of_usage_errors(tmp_path, monkeypatch, capsys, arguments, message):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("a\n1\n")
+    with pytest.raises(SystemExit) as stopped:
+        main(arguments)
+    assert stopped.value.code == 2
+    assert message in capsys.readouterr().err
+    assert (tmp_path / "t.csv").read_text() == "a\n1\n"
+
+
+def test_query_with_a_schema(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "orders.csv").write_text("id;amount\n1;N/A\n2;10.50\n3;7\n")
+    datapy.Schema({"id": "integer", "amount": "decimal"}, delimiter=";").save(
+        "orders.json"
+    )
+    # Guessed from the rows, amount would be text: "N/A" > "8" > "10.50".
+    assert main(["-sa", "orders.csv", "--schema", "orders.json", "-o", "amount"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "id;amount\n1;N/A\n3;7\n2;10.50\n"
+    assert captured.err == (
+        "datapy: 1 value is not a number in column 'amount', so treated as empty\n"
+    )
+    # -d given here wins over the schema's, for output too.
+    (tmp_path / "comma.csv").write_text("id,amount\n4,1.0\n")
+    assert main(["-sa", "comma.csv", "--schema", "orders.json", "-d", ","]) == 0
+    assert capsys.readouterr().out == "id,amount\n4,1.0\n"
+
+
+def test_a_schema_for_a_file_without_a_header(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("Ann,49\nBob,7\n")
+    datapy.Schema({"name": "text", "age": "integer"}, header=False).save("t.json")
+    assert main(["-s", "name", "t.csv", "--schema", "t.json", "-w", "age < 10"]) == 0
+    assert capsys.readouterr().out == "Bob\n"  # no header in, none out
+
+
+def test_schema_problems_on_the_command_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("a\n1\n")
+    assert main(["-sa", "t.csv", "--schema", "missing.json"]) == 1
+    assert "cannot read schema missing.json" in capsys.readouterr().err
+    datapy.Schema({"b": "text"}).save("t.json")
+    assert main(["-sa", "t.csv", "--schema", "t.json"]) == 1
+    assert "does not match the schema" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as stopped:
+        main(["--schema-of", "t.csv", "x.json", "--schema", "t.json"])
+    assert stopped.value.code == 2
+    assert "--schema does not apply to --schema-of" in capsys.readouterr().err
 
 
 def piped(data: bytes, *arguments, **environment):

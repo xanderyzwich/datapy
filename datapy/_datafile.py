@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import decimal
 import itertools
 import os
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from datapy._errors import DatapyError
-from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers
+from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers, is_number
+from datapy._schema import as_schema
 from datapy._statement import (
     ROW_FUNCTIONS,
     clean,
@@ -22,6 +24,30 @@ from datapy._statement import (
 #: Rows held in memory at once when a statement is run a batch at a time.
 BATCH_ROWS = 10_000
 FIRST_BATCH_ROWS = 100
+
+# Declared types that tell sqlite3 to hand a column back as a Python number.
+# Each keeps TEXT affinity (it contains "TEXT" and not "INT"), so SQLite
+# stores the value exactly as written, and only the conversion is typed.
+_AS_INT = "DATAPY_TEXT_WHOLE"
+_AS_DECIMAL = "DATAPY_TEXT_DECIMAL"
+
+
+def _to_int(value: bytes):
+    try:
+        return int(value)
+    except ValueError:
+        return None  # not a number: empty, as when it is compared
+
+
+def _to_decimal(value: bytes):
+    try:
+        return decimal.Decimal(value.decode())
+    except decimal.InvalidOperation:
+        return None
+
+
+sqlite3.register_converter(_AS_INT, _to_int)
+sqlite3.register_converter(_AS_DECIMAL, _to_decimal)
 
 _READ_ONLY_ACTIONS = {
     sqlite3.SQLITE_SELECT,
@@ -45,10 +71,13 @@ class Result:
 
     - `columns`: the column names, in order.
     - `rows`: the rows, as a list.
+    - `unfit`: values in a numeric column that are not numbers, counted by
+      column (see `Stream.unfit`).
     """
 
     columns: list[str]
     rows: list[sqlite3.Row]
+    unfit: dict[str, int] = field(default_factory=dict)
 
     def __iter__(self):
         return iter(self.rows)
@@ -74,12 +103,20 @@ class Stream:
     - `skipped`: with `skip_bad_rows`, how many rows have been left out so
       far for having the wrong number of fields. Final once the last row has
       been read.
+    - `unfit`: values in a numeric column that are not numbers (an `N/A`
+      after the first 1,000 rows, say), counted by column. They are treated
+      as empty when comparing, sorting and calculating, but still returned as
+      written. Only columns the statement compares or calculates with are
+      checked. Final once the last row has been read.
     """
 
-    def __init__(self, columns: list[str], rows, close, source, *, streamed: bool):
+    def __init__(
+        self, columns: list[str], rows, close, source, table, *, streamed: bool
+    ):
         self.columns = columns
         self.streamed = streamed
         self._source = source
+        self._table = table
         self._rows = rows
         self._close = close
 
@@ -90,6 +127,10 @@ class Stream:
     @property
     def line_ending(self) -> str:
         return self._source.line_ending
+
+    @property
+    def unfit(self) -> dict[str, int]:
+        return dict(self._table.unfit)
 
     def __iter__(self) -> Stream:
         return self
@@ -121,37 +162,62 @@ class _Table:
     `layout` says how each numeric column is stored (see `rewrite`). One that
     is both returned and compared is stored twice, so the value can be handed
     back exactly as it is in the file.
+
+    In the number form of a column, a value that is not a number is made
+    empty, so it cannot match a comparison or sort among the numbers, and is
+    counted in `unfit`. The text form keeps it as written.
     """
 
-    def __init__(self, database: str, source: Source, layout: dict[str, str]):
+    def __init__(
+        self, database: str, source: Source, layout: dict[str, str], typed: bool
+    ):
         self.name = quote(source.path)
         self._locked = False
         self.functions = set()
         self.selects = 0
-        self.conn = sqlite3.connect(database)
+        # With `typed`, the text form of a numeric column is declared with a
+        # type that sqlite3 converts on the way out. Only a column selected on
+        # its own has a declared type, so worked-out values are untouched.
+        self.conn = sqlite3.connect(
+            database, detect_types=sqlite3.PARSE_DECLTYPES if typed else 0
+        )
         self.conn.create_collation(NUMBER_ORDER, compare_numbers)
+        self.conn.create_function("datapy_is_number", 1, is_number, deterministic=True)
         self.conn.execute("pragma journal_mode = off")
         self.conn.execute("pragma synchronous = off")
         # An empty field is null in every column. A number is converted by
         # SQLite itself, and a numeric field of only spaces is empty too.
         definitions, values, copies = [], [], []
+        #: SQL that empties the values of a number column that are not numbers.
+        self._not_numbers = {}
+        self.unfit = {}
+        as_written = {}  # the declared type of each numeric column's text form
         for index, (name, kind) in enumerate(zip(source.columns, source.types)):
-            stored = layout.get(name, "text") if kind in ("INTEGER", "REAL") else "text"
-            if kind == BIG:
+            stored = "text" if kind == "TEXT" else layout.get(name, "text")
+            column = quote(name)
+            if kind != "TEXT":
+                as_written[name] = (
+                    "TEXT" if not typed else _AS_DECIMAL if kind == "REAL" else _AS_INT
+                )
+            if stored == "text":
+                definitions.append(f"{column} {as_written.get(name, 'TEXT')}")
+                values.append("nullif(?, '')")
+            elif kind == BIG:
                 # Too large for SQLite to hold as a number without rounding:
                 # kept as text and compared, exactly, by `compare_numbers`.
-                definitions.append(f"{quote(name)} TEXT COLLATE {NUMBER_ORDER}")
+                definitions.append(f"{column} TEXT COLLATE {NUMBER_ORDER}")
                 values.append("nullif(trim(?), '')")
-            elif stored == "text":
-                definitions.append(f"{quote(name)} TEXT")
-                values.append("nullif(?, '')")
+                self._not_numbers[name] = f"not datapy_is_number({column})"
             else:
-                definitions.append(f"{quote(name)} {kind}")
+                # SQLite stores a value it cannot read as a number as text.
+                definitions.append(f"{column} {kind}")
                 values.append("nullif(trim(?), '')")
+                self._not_numbers[name] = f"typeof({column}) = 'text'"
             if stored == "both":
                 copies.append((index, name))
         for index, name in copies:
-            definitions.append(f"{quote(text_column(name, source.columns))} TEXT")
+            copy = quote(text_column(name, source.columns))
+            definitions.append(f"{copy} {as_written[name]}")
             values.append("nullif(?, '')")
         self._copied = [index for index, _ in copies]
         self.conn.execute(f"create table {self.name} ({', '.join(definitions)})")
@@ -181,6 +247,12 @@ class _Table:
                 copied = self._copied
                 rows = (row + [row[index] for index in copied] for row in rows)
             self.conn.executemany(self._insert, rows)
+            for name, condition in self._not_numbers.items():
+                emptied = self.conn.execute(
+                    f"update {self.name} set {quote(name)} = null where {condition}"
+                ).rowcount
+                if emptied:
+                    self.unfit[name] = self.unfit.get(name, 0) + emptied
             self.conn.commit()
         finally:
             self._locked = True
@@ -222,6 +294,29 @@ def _fetch(cursor: sqlite3.Cursor):
         raise DatapyError(_explain(error)) from error
 
 
+def _open_source(
+    path: str, *, header, delimiter, text, skip_bad_rows, schema
+) -> Source:
+    """Open a file, with options given here taking precedence over a schema's."""
+    schema = as_schema(schema)
+    if header is None:
+        header = schema.header if schema else True
+    if delimiter is None:
+        delimiter = schema.delimiter if schema else ","
+    return Source(
+        path,
+        header=header,
+        delimiter=delimiter,
+        text=text,
+        skip_bad_rows=skip_bad_rows,
+        declared=schema.columns if schema else None,
+    )
+
+
+def _typed(typed: bool | None, schema) -> bool:
+    return schema is not None if typed is None else typed
+
+
 class DataFile:
     """A delimited text file opened for querying.
 
@@ -234,22 +329,37 @@ class DataFile:
     - `header`: when true (the default) the first line holds the column
       names. When false the first line is data and columns are only available
       by position, as `$1`, `$2`...
-    - `delimiter`: the single character that separates fields.
+    - `delimiter`: the single character that separates fields; `","` by
+      default.
     - `text`: columns to compare as text even if their values look like numbers,
       given by name or position: `text=["zip", "$4"]`.
     - `skip_bad_rows`: a row must have exactly one field per column. By
       default any other row raises `DatapyError`; when this is true such rows
       are left out and counted in `skipped`.
+    - `schema`: a `Schema`, a dict shaped like one, or the file name of a
+      saved one. The file is read with its column types instead of guessing
+      them, and with its delimiter and header unless `delimiter` or `header`
+      is given. The file's columns must be the schema's, in any order.
+    - `typed`: return a numeric column selected on its own as a Python
+      number: `int` for whole numbers, `decimal.Decimal` for decimals, which
+      keeps the written form (`Decimal("10.50")`). A value that is not a
+      number comes back as `None`. On by default with a schema; without one,
+      the types are guessed from the first 1,000 rows. Values worked out by
+      the statement, such as `sum(amount)`, are as SQLite computes them.
 
-    A column is compared as a number when every value in the first 1,000 rows
-    is one. Use `text` for a column that only looks numeric at the start.
-    Either way, its values are returned as they are written in the file.
+    Without a schema, a column is compared as a number when every value in
+    the first 1,000 rows is one. Use `text` for a column that only looks
+    numeric at the start. Either way, its values are returned as they are
+    written in the file.
 
     Attributes:
 
     - `path`: the path the file was opened with.
     - `columns`: the column names, in order.
     - `skipped`: how many rows were left out by `skip_bad_rows`.
+    - `unfit`: values in a numeric column that are not numbers, counted by
+      column. They are treated as empty when comparing, sorting and
+      calculating, but still returned as written.
     - `closed`: true once the file has been closed.
     """
 
@@ -257,27 +367,34 @@ class DataFile:
         self,
         path,
         *,
-        header: bool = True,
-        delimiter: str = ",",
+        header: bool | None = None,
+        delimiter: str | None = None,
         text=(),
         skip_bad_rows: bool = False,
+        schema=None,
+        typed: bool | None = None,
     ):
-        source = Source(
+        source = _open_source(
             os.fspath(path),
             header=header,
             delimiter=delimiter,
             text=text,
             skip_bad_rows=skip_bad_rows,
+            schema=schema,
         )
-        self._load(source)
+        self._load(source, typed=_typed(typed, schema))
 
     @classmethod
-    def _from_source(cls, source: Source, layout: dict[str, str]) -> DataFile:
+    def _from_source(
+        cls, source: Source, layout: dict[str, str], typed: bool
+    ) -> DataFile:
         data = cls.__new__(cls)
-        data._load(source, layout)
+        data._load(source, layout, typed)
         return data
 
-    def _load(self, source: Source, layout: dict[str, str] | None = None) -> None:
+    def _load(
+        self, source: Source, layout: dict[str, str] | None = None, typed=False
+    ) -> None:
         self.path = source.path
         self.columns = source.columns
         self._source = source
@@ -286,10 +403,12 @@ class DataFile:
         # both as a number and as it is in the file.
         self._layout = layout or {name: "both" for name in self._numeric}
         self._table = None
+        self._unfit = {}
         try:
             # An empty name is a private database in a temporary file: SQLite
             # keeps a small cache in memory and spills the rest to disk.
-            self._table = _Table("", source, self._layout)
+            self._table = _Table("", source, self._layout, typed)
+            self._unfit = self._table.unfit
             self._table.fill(source.rows())
         except BaseException:
             self.close()
@@ -309,6 +428,10 @@ class DataFile:
     @property
     def skipped(self) -> int:
         return self._source.skipped
+
+    @property
+    def unfit(self) -> dict[str, int]:
+        return dict(self._unfit)
 
     @property
     def closed(self) -> bool:
@@ -336,7 +459,7 @@ class DataFile:
         use `stream()`.
         """
         rows = self.stream(statement)
-        return Result(rows.columns, list(rows))
+        return Result(rows.columns, list(rows), rows.unfit)
 
     def stream(self, statement: str) -> Stream:
         """Run a select statement and return a `Stream` of its rows.
@@ -360,7 +483,12 @@ class DataFile:
     def _run(self, sql: str, close=None) -> Stream:
         cursor = self._table.execute(sql)
         return Stream(
-            _names(cursor), _fetch(cursor), close, self._source, streamed=False
+            _names(cursor),
+            _fetch(cursor),
+            close,
+            self._source,
+            self._table,
+            streamed=False,
         )
 
     def _is_named(self, name: str) -> bool:
@@ -406,10 +534,12 @@ def _batches(table: _Table, source: Source, sql: str, limit):
 def stream(
     statement: str,
     *,
-    header: bool = True,
-    delimiter: str = ",",
+    header: bool | None = None,
+    delimiter: str | None = None,
     text=(),
     skip_bad_rows: bool = False,
+    schema=None,
+    typed: bool | None = None,
 ) -> Stream:
     """Run one select statement and return a `Stream` of its rows.
 
@@ -420,8 +550,8 @@ def stream(
     row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
     into a temporary database on disk and then streamed from there.
 
-    `header`, `delimiter`, `text` and `skip_bad_rows` mean the same as for
-    `datapy.open()`.
+    `header`, `delimiter`, `text`, `skip_bad_rows`, `schema` and `typed` mean
+    the same as for `datapy.open()`.
     """
     statement = clean(statement)
     files = find_files(statement)
@@ -429,21 +559,28 @@ def stream(
         raise DatapyError(
             "only one file can be queried at a time, found: " + ", ".join(sorted(files))
         )
-    source = Source(
+    source = _open_source(
         files.pop(),
         header=header,
         delimiter=delimiter,
         text=text,
         skip_bad_rows=skip_bad_rows,
+        schema=schema,
     )
     table = None
+    typed = _typed(typed, schema)
     try:
-        sql, layout = rewrite(statement, source.path, source.columns, source.numeric)
+        # Typed values are converted from the text form, so a typed statement
+        # keeps both forms of every numeric column.
+        both = {name: "both" for name in source.numeric} if typed else None
+        sql, layout = rewrite(
+            statement, source.path, source.columns, source.numeric, both
+        )
         split = split_row_wise(sql)
         if split is not None:
             # Compiling against the empty table reports syntax errors before
             # any data is read, and tells us what the statement uses.
-            table = _Table(":memory:", source, layout)
+            table = _Table(":memory:", source, layout, typed)
             row_sql, limit = split
             cursor = table.execute(row_sql)
             cursor.fetchall()
@@ -454,10 +591,10 @@ def stream(
                     source.close()
 
                 rows = _batches(table, source, row_sql, limit)
-                return Stream(_names(cursor), rows, close, source, streamed=True)
+                return Stream(_names(cursor), rows, close, source, table, streamed=True)
             table.close()
             table = None
-        data = DataFile._from_source(source, layout)
+        data = DataFile._from_source(source, layout, typed)
         try:
             return data._run(sql, data.close)
         except BaseException:
@@ -473,17 +610,19 @@ def stream(
 def query(
     statement: str,
     *,
-    header: bool = True,
-    delimiter: str = ",",
+    header: bool | None = None,
+    delimiter: str | None = None,
     text=(),
     skip_bad_rows: bool = False,
+    schema=None,
+    typed: bool | None = None,
 ) -> Result:
     """Run one select statement against the file named in its `from` clause.
 
     A shortcut for opening the file, running a single query and closing it.
     The whole result is held in memory; use `datapy.stream()` for large
-    results. `header`, `delimiter`, `text` and `skip_bad_rows` mean the same
-    as for `datapy.open()`.
+    results. `header`, `delimiter`, `text`, `skip_bad_rows`, `schema` and
+    `typed` mean the same as for `datapy.open()`.
     """
     with stream(
         statement,
@@ -491,5 +630,7 @@ def query(
         delimiter=delimiter,
         text=text,
         skip_bad_rows=skip_bad_rows,
+        schema=schema,
+        typed=typed,
     ) as rows:
-        return Result(rows.columns, list(rows))
+        return Result(rows.columns, list(rows), rows.unfit)

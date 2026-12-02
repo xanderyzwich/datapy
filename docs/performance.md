@@ -53,8 +53,9 @@ Values are always written out as they are in the file, so this only affects
 filtering, sorting and arithmetic. If a column looks numeric at the start but
 is not really (an id column whose first leading zero appears on row 5,000,
 say), a later `007` is still compared as the number 7, and a later value that
-is not a number at all sorts after every number. Tell datapy to compare such
-a column as text:
+is not a number at all, such as `N/A`, is treated as empty when comparing,
+sorting and calculating. The command line reports how many such values it
+found. Tell datapy to compare such a column as text:
 
 ```sh
 datapy -sa parts.csv -t code
