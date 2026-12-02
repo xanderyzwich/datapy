@@ -8,7 +8,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from datapy._errors import DatapyError
-from datapy._reader import Source
+from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers
 from datapy._statement import (
     ROW_FUNCTIONS,
     clean,
@@ -114,14 +114,20 @@ class _Table:
         self.functions = set()
         self.selects = 0
         self.conn = sqlite3.connect(database)
+        self.conn.create_collation(NUMBER_ORDER, compare_numbers)
         self.conn.execute("pragma journal_mode = off")
         self.conn.execute("pragma synchronous = off")
         # An empty field is null in every column. A number is converted by
         # SQLite itself, and a numeric field of only spaces is empty too.
         definitions, values, copies = [], [], []
         for index, (name, kind) in enumerate(zip(source.columns, source.types)):
-            stored = "text" if kind == "TEXT" else layout.get(name, "text")
-            if stored == "text":
+            stored = layout.get(name, "text") if kind in ("INTEGER", "REAL") else "text"
+            if kind == BIG:
+                # Too large for SQLite to hold as a number without rounding:
+                # kept as text and compared, exactly, by `compare_numbers`.
+                definitions.append(f"{quote(name)} TEXT COLLATE {NUMBER_ORDER}")
+                values.append("nullif(trim(?), '')")
+            elif stored == "text":
                 definitions.append(f"{quote(name)} TEXT")
                 values.append("nullif(?, '')")
             else:

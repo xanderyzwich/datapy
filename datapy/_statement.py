@@ -138,6 +138,14 @@ def _blank_test(tokens: list[Token], index: int) -> str | None:
     return _BLANK_TESTS[operator.text]
 
 
+_INT64_LIMIT = 2**63
+
+
+def _too_big(number: str) -> bool:
+    """Whether a whole number is too large for SQLite's 64-bit integer."""
+    return number.isdigit() and int(number) >= _INT64_LIMIT
+
+
 class Rewritten(NamedTuple):
     sql: str
     #: How each numeric column has to be stored for this statement: "text",
@@ -288,6 +296,10 @@ def rewrite(
             replaced[token.start] = quote(table)
         elif token.kind == "position":
             replaced[token.start] = quote(column(token))
+        elif token.kind == "number" and _too_big(token.text):
+            # SQLite would round it before comparing; as text it is compared
+            # digit for digit with a column of numbers this large.
+            replaced[token.start] = f"'{token.text}'"
 
     select = _top_select(tokens, table)
     if select is None:

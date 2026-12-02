@@ -21,19 +21,54 @@ STDIN = "-"
 SAMPLE_ROWS = 1000
 
 
+#: The type of a column of whole numbers too large for SQLite's 64-bit
+#: integer. It is stored as text and compared by `compare_numbers`.
+BIG = "BIG"
+#: The collation that compares such a column.
+NUMBER_ORDER = "datapy_number"
+
+
 def column_type(values: list) -> str:
-    """Pick a SQLite type for a column from a sample of its values.
+    """Pick a type for a column from a sample of its values.
 
     A column is numeric only if every non-empty sampled value is; values such
-    as ``00123`` keep their leading zeros by making the column text.
+    as ``00123`` are compared as text.
     """
     present = [value.strip() for value in values if value and value.strip()]
     if present and all(_INTEGER.fullmatch(value) for value in present):
         if all(-_INT64_LIMIT <= int(value) < _INT64_LIMIT for value in present):
             return "INTEGER"
+        return BIG
     if present and all(_REAL.fullmatch(value) for value in present):
         return "REAL"
     return "TEXT"
+
+
+def _number(text: str):
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return float(text)
+        except ValueError:
+            return None
+
+
+def compare_numbers(left: str, right: str) -> int:
+    """Order two values as numbers, exactly, however many digits they have.
+
+    SQLite calls this for every comparison on a `BIG` column, which is slower
+    than its own comparison but does not round. A value that is not a number
+    sorts after every number, as it does in SQLite.
+    """
+    a, b = _number(left), _number(right)
+    if a is None or b is None:
+        if a is not None:
+            return -1
+        if b is not None:
+            return 1
+        a, b = left, right
+    return (a > b) - (a < b)
 
 
 class Source:
@@ -93,7 +128,11 @@ class Source:
     @property
     def numeric(self) -> list[str]:
         """The columns that are compared as numbers."""
-        return [name for name, kind in zip(self.columns, self.types) if kind != "TEXT"]
+        return [
+            name
+            for name, kind in zip(self.columns, self.types)
+            if kind in ("INTEGER", "REAL")
+        ]
 
     def rows(self):
         """Every row in the file, each padded to the full width. Single use."""

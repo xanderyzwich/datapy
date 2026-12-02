@@ -133,6 +133,42 @@ def test_a_column_is_stored_as_a_number_only_when_the_statement_needs_it(
     assert rewrite(statement, "t.csv", ["s", "n", "m"], ["n", "m"]).layout == layout
 
 
+BIG = """id,name
+12345678901234567890,a
+12345678901234567891,b
+5,c
+,d
+99999999999999999999999999,e
+"""
+
+
+@pytest.mark.parametrize(
+    "clauses, expected",
+    [
+        ("", ["a", "b", "c", "d", "e"]),
+        ("where id > 12345678901234567890", ["b", "e"]),
+        ("where id = 12345678901234567891", ["b"]),
+        ("where id < 12345678901234567891 order by id", ["c", "a"]),
+        ("where id in (12345678901234567890, 5)", ["a", "c"]),
+        ("where id between 6 and 12345678901234567890", ["a"]),
+        ("where id is null", ["d"]),
+        ("order by id desc limit 3", ["e", "b", "a"]),
+        ("where id = (select max(id) from big.csv)", ["e"]),
+    ],
+)
+def test_numbers_too_large_for_sqlite_compare_exactly(
+    tmp_path, monkeypatch, clauses, expected
+):
+    (tmp_path / "big.csv").write_text(BIG)
+    monkeypatch.chdir(tmp_path)
+    statement = f"select name, id from big.csv {clauses}"
+    result = datapy.query(statement)
+    assert [row["name"] for row in result] == expected
+    assert all(row["id"] is None or row["id"] in BIG for row in result)
+    with datapy.open("big.csv") as opened:
+        assert [row["name"] for row in opened.query(statement)] == expected
+
+
 def test_a_column_named_like_the_stored_copy(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("n,n:text\n01,a\n2,b\n")

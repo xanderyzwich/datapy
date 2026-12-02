@@ -10,6 +10,9 @@
   first 1,000 rows was dropped. Filtering, sorting and arithmetic still use
   the number. In Python a selected column is now a string; select `age + 0`
   for a number.
+- Whole numbers too large for 64 bits, such as 20-digit ids, are returned
+  and compared exactly. They used to be rounded, so two different ids could
+  come back as the same value.
 
 - `is distinct from` and a comment containing the word `from` are no longer
   mistaken for a second file. Comments in a statement are now ignored.
