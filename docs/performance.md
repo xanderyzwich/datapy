@@ -69,14 +69,14 @@ WSL2) and are only meant to show the shape: compare the rows with each other.
 
 | Task | Tool | 2,000,000 rows (84 MB) | 10,000,000 rows (426 MB) |
 |---|---|---|---|
-| filter rows | datapy | 2.5 s, 20 MB | 12.3 s, 20 MB |
-| filter rows | awk | 0.7 s, 4 MB | 3.5 s, 4 MB |
-| first 10 matches | datapy | 0.0 s, 16 MB | 0.0 s, 16 MB |
-| count per city | datapy | 3.1 s, 21 MB | 15.2 s, 21 MB |
-| count per city | awk | 0.6 s, 4 MB | 2.9 s, 4 MB |
-| sort by amount | datapy | 5.7 s, 21 MB | 27.6 s, 22 MB |
-| sort by amount | sort | 0.4 s, 335 MB | 2.3 s, 1,654 MB |
-| filter rows, piped in | datapy | 2.6 s, 20 MB | 12.8 s, 20 MB |
+| filter rows | datapy | 2.8 s, 20 MB | 14.2 s, 20 MB |
+| filter rows | awk | 0.7 s, 4 MB | 3.8 s, 4 MB |
+| first 10 matches | datapy | 0.0 s, 16 MB | 0.0 s, 17 MB |
+| count per city | datapy | 2.9 s, 21 MB | 13.9 s, 21 MB |
+| count per city | awk | 0.6 s, 4 MB | 3.1 s, 4 MB |
+| sort by amount | datapy | 6.0 s, 21 MB | 30.9 s, 22 MB |
+| sort by amount | sort | 0.4 s, 333 MB | 2.2 s, 1,652 MB |
+| filter rows, piped in | datapy | 2.8 s, 20 MB | 14.3 s, 20 MB |
 
 In short: memory stays at about 20 MB however large the file is, and datapy
 takes roughly four to five times as long as `awk` for filtering and counting.
