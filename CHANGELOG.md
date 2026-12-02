@@ -10,6 +10,13 @@
 - `datapy ... | head` ends quietly in every case. If the file had a problem
   further on, closing the pipe early could end in a traceback.
 
+### Changed
+
+- Output lines end the way the input's lines do. A file with Windows line
+  endings (`\r\n`) used to come out with `\n` on Linux and macOS, and on
+  Windows every line ending was translated, which could double a line
+  break inside a quoted field. `Stream.line_ending` gives the ending found.
+
 ## 0.2.1
 
 ### Fixed

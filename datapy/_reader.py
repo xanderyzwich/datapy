@@ -39,18 +39,37 @@ def _windows_1252(error: UnicodeError):
 codecs.register_error("datapy-windows-1252", _windows_1252)
 
 
-def decoded(binary) -> io.TextIOWrapper:
-    """Wrap a binary stream as text.
+def _first_line_ending(text: str) -> str:
+    """The line ending that ends the first line of `text`; "\\n" if none does.
+
+    The first line is a header or a row of data, so a quoted line break
+    inside a field is very unlikely there.
+    """
+    for index, character in enumerate(text):
+        if character == "\n":
+            return "\n"
+        if character == "\r":
+            return "\r\n" if text[index + 1 : index + 2] == "\n" else "\r"
+    return "\n"
+
+
+def decoded(binary) -> tuple[io.TextIOWrapper, str]:
+    """Wrap a binary stream as text, and say how its lines end.
 
     UTF-8, with or without a byte-order mark, is the expected encoding. Bytes
     that are not valid UTF-8 are read as Windows-1252 rather than refused, and
     a UTF-16 byte-order mark (Excel's "Unicode Text") switches to UTF-16.
+
+    Both answers come from the bytes already waiting in the stream's buffer,
+    so nothing extra is read. The line ending is that of the first line.
     """
-    mark = binary.peek(2)[:2]
-    encoding = "utf-16" if mark in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
-    return io.TextIOWrapper(
+    start = binary.peek(1)
+    encoding = "utf-16" if start[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    line_ending = _first_line_ending(start.decode(encoding, errors="ignore"))
+    text = io.TextIOWrapper(
         binary, encoding=encoding, errors="datapy-windows-1252", newline=""
     )
+    return text, line_ending
 
 
 #: The type of a column of whole numbers too large for SQLite's 64-bit
@@ -130,13 +149,17 @@ class Source:
         self.label = "standard input" if path == STDIN else path
         self._handle = None
         self._owned = path != STDIN
+        #: How lines end in the file, so that output can end them the same way.
+        self.line_ending = "\n"
         try:
             if self._owned:
-                handle = self._handle = decoded(open(path, "rb"))
+                handle, self.line_ending = decoded(open(path, "rb"))
+                self._handle = handle
             elif hasattr(sys.stdin, "buffer"):
                 # Read the bytes ourselves, so that a pipe is decoded exactly
                 # as a file is, whatever the locale says.
-                handle = self._handle = decoded(sys.stdin.buffer)
+                handle, self.line_ending = decoded(sys.stdin.buffer)
+                self._handle = handle
             else:
                 handle = sys.stdin  # replaced with a text stream by the caller
         except OSError as error:

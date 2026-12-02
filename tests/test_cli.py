@@ -292,8 +292,24 @@ def test_piped_bytes_are_read_like_a_file(locale):
 
 
 def test_line_breaks_inside_a_piped_field_are_kept():
-    data = b'a,b\r\n"one\r\ntwo",1\r\n'
-    assert piped(data, "-sa") == b'a,b\n"one\r\ntwo",1\n'
+    data = b'a,b\n"one\r\ntwo",1\n'
+    assert piped(data, "-sa") == data
+
+
+@pytest.mark.parametrize("line_ending", ["\n", "\r\n", "\r"])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+@pytest.mark.parametrize("arguments", [["-sa"], ["-sa", "-o", "a"]])
+def test_lines_end_as_they_do_in_the_input(tmp_path, line_ending, encoding, arguments):
+    text = line_ending.join(["a,b", "1,x", '2,"two\nlines"', ""])
+    expected = text.encode("utf-8")
+    assert piped(text.encode(encoding), *arguments) == expected
+    path = tmp_path / "t.csv"
+    path.write_bytes(text.encode(encoding))
+    assert piped(b"", arguments[0], str(path), *arguments[1:]) == expected
+
+
+def test_one_line_of_input_ends_with_a_plain_line_feed():
+    assert piped(b"a,b", "-sa") == b"a,b\n"
 
 
 def start(*arguments, **streams):

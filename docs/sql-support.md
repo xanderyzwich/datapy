@@ -178,4 +178,6 @@ the path it was opened with, the file name, or the name without its extension:
   a file in some other older encoding will come out with wrong characters
   rather than an error. Excel's "Unicode Text" (UTF-16) is recognised.
   Output is always UTF-8.
+- Output lines end the way the input's first line does: `\n`, or `\r\n` for
+  a file made on Windows.
 - The delimiter is a single character.

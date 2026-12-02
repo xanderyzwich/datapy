@@ -321,11 +321,11 @@ def _write(statement: str, args: argparse.Namespace) -> int:
     """Run the statement and write its rows to standard output as csv."""
     if hasattr(sys.stdout, "reconfigure"):
         # Input is read as UTF-8 whatever the locale, so output is written
-        # the same way: what was read can always be written back.
-        sys.stdout.reconfigure(encoding="utf-8")
+        # the same way: what was read can always be written back. Line
+        # endings are written as given, not translated (as Windows would).
+        sys.stdout.reconfigure(encoding="utf-8", newline="")
     delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
     text = [name for value in args.text for name in value.split(",") if name.strip()]
-    writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")
     try:
         with stream(
             statement,
@@ -334,6 +334,10 @@ def _write(statement: str, args: argparse.Namespace) -> int:
             text=text,
             skip_bad_rows=args.skip_bad_rows,
         ) as rows:
+            # Lines end the way they do in the file that was read.
+            writer = csv.writer(
+                sys.stdout, delimiter=delimiter, lineterminator=rows.line_ending
+            )
             if not args.no_header:
                 writer.writerow(rows.columns)
             for count, row in enumerate(rows, start=1):
