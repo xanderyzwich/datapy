@@ -170,4 +170,6 @@ These are settings on GitHub and PyPI, not files in the repository:
    to approve each upload). `github-pages` is created automatically.
 3. **GitHub Pages**: set the source to "GitHub Actions".
 4. **Branch protection** on `master`: require a pull request, and require the
-   checks to pass, including "Version is raised".
+   one status check "All checks passed". It passes only when every other check
+   on the pull request has passed or was not needed (the version check on a
+   docs-only change, say), so the list never has to change when a job does.

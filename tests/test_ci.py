@@ -1,6 +1,7 @@
 """The rules the workflows apply: what counts as a release, and which version may follow."""
 
 import pathlib
+import re
 import sys
 
 import pytest
@@ -99,3 +100,18 @@ def test_reading_the_version(ci):
     assert ci.read_version('"""doc"""\n\n__version__ = "1.2.3"\n') == "1.2.3"
     assert ci.read_version("nothing here") is None
     assert ci.parse(ci.current_version()) is not None
+
+
+def test_the_summary_check_waits_for_every_other_check():
+    """Branch protection requires only "All checks passed", so a job that it
+    does not wait for would not be enforced at all."""
+    workflow = (TOOLS.parent / ".github" / "workflows" / "pull-request.yml").read_text()
+    workflow = workflow[workflow.index("\njobs:\n") :]
+    jobs = re.findall(r"^  ([\w-]+):$", workflow, re.MULTILINE)
+    needs = re.search(
+        r"^  all-passed:\n(?:    .*\n)*?    needs: \[(.*)\]", workflow, re.M
+    )
+    assert "all-passed" in jobs and needs
+    assert {job.strip() for job in needs.group(1).split(",")} == set(jobs) - {
+        "all-passed"
+    }
