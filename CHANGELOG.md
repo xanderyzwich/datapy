@@ -13,6 +13,12 @@
 - Whole numbers too large for 64 bits, such as 20-digit ids, are returned
   and compared exactly. They used to be rounded, so two different ids could
   come back as the same value.
+- Files that are not UTF-8 can be read. A byte that is not valid UTF-8 is
+  read as Windows-1252, the encoding Excel writes, and Excel's "Unicode
+  Text" (UTF-16) is recognised. Such a file used to stop the query.
+- Piped input is decoded the same way as a file. It used to follow the
+  locale: non-UTF-8 bytes crashed with a traceback, and a byte-order mark
+  made the first column impossible to name. Output is always UTF-8.
 
 - `is distinct from` and a comment containing the word `from` are no longer
   mistaken for a second file. Comments in a statement are now ignored.

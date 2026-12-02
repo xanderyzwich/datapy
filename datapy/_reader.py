@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import codecs
 import csv
+import io
 import itertools
 import re
 import sys
@@ -19,6 +21,36 @@ STDIN = "-"
 #: Column types are decided from this many rows at the start of the file, so
 #: that the rest of it never has to be held in memory.
 SAMPLE_ROWS = 1000
+
+
+def _windows_1252(error: UnicodeError):
+    """Read bytes that are not UTF-8 as Windows-1252, the encoding Excel writes.
+
+    Used as a decoding error handler, so it costs nothing on a file that is
+    UTF-8 and only runs on the bytes that are not.
+    """
+    raw = error.object[error.start : error.end]
+    try:
+        return raw.decode("cp1252"), error.end
+    except UnicodeDecodeError:
+        return raw.decode("latin-1"), error.end  # the five bytes cp1252 lacks
+
+
+codecs.register_error("datapy-windows-1252", _windows_1252)
+
+
+def decoded(binary) -> io.TextIOWrapper:
+    """Wrap a binary stream as text.
+
+    UTF-8, with or without a byte-order mark, is the expected encoding. Bytes
+    that are not valid UTF-8 are read as Windows-1252 rather than refused, and
+    a UTF-16 byte-order mark (Excel's "Unicode Text") switches to UTF-16.
+    """
+    mark = binary.peek(2)[:2]
+    encoding = "utf-16" if mark in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return io.TextIOWrapper(
+        binary, encoding=encoding, errors="datapy-windows-1252", newline=""
+    )
 
 
 #: The type of a column of whole numbers too large for SQLite's 64-bit
@@ -86,11 +118,16 @@ class Source:
         self.path = path
         self.label = "standard input" if path == STDIN else path
         self._handle = None
+        self._owned = path != STDIN
         try:
-            if path == STDIN:
-                handle = sys.stdin
+            if self._owned:
+                handle = self._handle = decoded(open(path, "rb"))
+            elif hasattr(sys.stdin, "buffer"):
+                # Read the bytes ourselves, so that a pipe is decoded exactly
+                # as a file is, whatever the locale says.
+                handle = self._handle = decoded(sys.stdin.buffer)
             else:
-                handle = self._handle = open(path, newline="", encoding="utf-8-sig")
+                handle = sys.stdin  # replaced with a text stream by the caller
         except OSError as error:
             raise DatapyError(self._cannot("read", error)) from error
         self._reader = csv.reader(handle, delimiter=delimiter, skipinitialspace=True)
@@ -140,9 +177,13 @@ class Source:
         return itertools.chain(sample, self._rest)
 
     def close(self) -> None:
-        if self._handle is not None:
-            self._handle.close()
-            self._handle = None
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        if self._owned:
+            handle.close()
+        else:
+            handle.detach()  # leave standard input itself open
 
     def _cannot(self, verb: str, error: Exception) -> str:
         return (

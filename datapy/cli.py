@@ -273,6 +273,10 @@ def main(argv: list[str] | None = None) -> int:
     args.query += literal
 
     statement = build_statement(parser, args)
+    if hasattr(sys.stdout, "reconfigure"):
+        # Input is read as UTF-8 whatever the locale, so output is written
+        # the same way: what was read can always be written back.
+        sys.stdout.reconfigure(encoding="utf-8")
     delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
     text = [name for value in args.text for name in value.split(",") if name.strip()]
     writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")

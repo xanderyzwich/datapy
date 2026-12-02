@@ -165,5 +165,9 @@ the path it was opened with, the file name, or the name without its extension:
   counts needs temporary disk space about the size of the file. See
   [large files, pipes and memory](performance.md).
 - Column types are decided from the first 1,000 rows.
-- Files are read as UTF-8.
+- Files and piped input are read as UTF-8. A byte that is not valid UTF-8 is
+  read as Windows-1252, which is what Excel writes, so those files work too;
+  a file in some other older encoding will come out with wrong characters
+  rather than an error. Excel's "Unicode Text" (UTF-16) is recognised.
+  Output is always UTF-8.
 - The delimiter is a single character.

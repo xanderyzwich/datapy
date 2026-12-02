@@ -155,6 +155,43 @@ def test_comments_are_ignored(tmp_path):
         query(f"select 1 -- from {path}")
 
 
+@pytest.mark.parametrize(
+    "data, delimiter",
+    [
+        ("name,note\ncafé,€5\n".encode("utf-8"), ","),
+        ("name,note\ncafé,€5\n".encode("utf-8-sig"), ","),
+        ("name,note\ncafé,€5\n".encode("cp1252"), ","),
+        ("name\tnote\ncafé\t€5\n".encode("utf-16"), "\t"),
+        (
+            "name\tnote\r\ncafé\t€5\r\n".encode("utf-16-be").join([b"\xfe\xff", b""]),
+            "\t",
+        ),
+    ],
+    ids=[
+        "utf-8",
+        "utf-8 with a byte-order mark",
+        "windows-1252",
+        "utf-16",
+        "utf-16-be",
+    ],
+)
+def test_encodings(tmp_path, data, delimiter):
+    path = tmp_path / "t.csv"
+    path.write_bytes(data)
+    result = query(
+        f"select name, note from {path} where name = 'café'", delimiter=delimiter
+    )
+    assert result.columns == ["name", "note"]
+    assert rows(result) == [("café", "€5")]
+
+
+def test_bytes_that_are_not_utf_8_are_read_one_at_a_time(tmp_path):
+    path = tmp_path / "t.csv"
+    # UTF-8 and Windows-1252 in one file, and a byte that is in neither.
+    path.write_bytes("a\ncafé ".encode() + b"caf\xe9 \x81\n")
+    assert rows(query(f"select a from {path}")) == [("café café \x81",)]
+
+
 def test_too_many_fields(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,2,3\n")

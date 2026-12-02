@@ -1,4 +1,6 @@
 import io
+import os
+import pathlib
 import subprocess
 import sys
 
@@ -229,3 +231,32 @@ def test_python_dash_m(people):
     )
     assert done.returncode == 0
     assert done.stdout == "name,age\nAnn,49\n"
+
+
+def piped(data: bytes, *arguments, **environment):
+    """Run the real command with bytes on standard input."""
+    done = subprocess.run(
+        [sys.executable, "-m", "datapy", *arguments],
+        input=data,
+        capture_output=True,
+        cwd=pathlib.Path(__file__).resolve().parent.parent,
+        env={**os.environ, **environment},
+    )
+    assert done.stderr == b"", done.stderr.decode()
+    return done.stdout
+
+
+@pytest.mark.parametrize("locale", ["C.UTF-8", "C", "POSIX"])
+def test_piped_bytes_are_read_like_a_file(locale):
+    expected = "name\ncafé €5\n".encode("utf-8")
+    environment = {"LC_ALL": locale, "PYTHONUTF8": "0", "PYTHONIOENCODING": ""}
+    for encoding in ("utf-8", "utf-8-sig", "cp1252"):
+        data = "name,n\ncafé €5,1\nx,0\n".encode(encoding)
+        assert piped(data, "-s", "name", "-w", "n = 1", **environment) == expected
+    data = "name\tn\ncafé €5\t1\n".encode("utf-16")
+    assert piped(data, "-s", "name", "-d", "\\t", **environment) == expected
+
+
+def test_line_breaks_inside_a_piped_field_are_kept():
+    data = b'a,b\r\n"one\r\ntwo",1\r\n'
+    assert piped(data, "-sa") == b'a,b\n"one\r\ntwo",1\n'

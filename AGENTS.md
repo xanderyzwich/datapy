@@ -68,6 +68,11 @@ Do not reopen these without the maintainer asking.
   numeric column is stored as text, plus a number column when the statement
   works with it; `rewrite` in `_statement.py` decides which. Never return a
   converted value for a plain column, on either entry point.
+- **Input is UTF-8, with Windows-1252 for any byte that is not**, decided a
+  byte at a time by a decoding error handler so that clean input costs
+  nothing. Files and standard input are decoded by the same code, never by
+  the locale. Output is UTF-8. Do not add encoding detection that reads
+  ahead or scans the file.
 - **An empty field is null in every column**, and a column compared with `''`
   is read as `is null`.
 - **Statements are read through the tokenizer in `_statement.py`.** Do not
