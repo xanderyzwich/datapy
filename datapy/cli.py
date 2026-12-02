@@ -251,6 +251,14 @@ def build_statement(parser: argparse.ArgumentParser, args: argparse.Namespace) -
     names = ["FILE"] if args.all else ["COLUMNS", "FILE"]
     form = "-sa FILE" if args.all else "-s COLUMNS FILE"
     if len(words) == len(names) - 1 and not sys.stdin.isatty():
+        if words and os.path.isfile(words[0]):
+            # In a script standard input is never a terminal, so a forgotten
+            # COLUMNS would otherwise be read as "this file's name is a
+            # column, and the data is piped in".
+            parser.error(
+                f"missing COLUMNS: {words[0]!r} is a file. Expected {form}, "
+                "or -sa FILE for every column"
+            )
         words = words + ["-"]  # FILE left out and input is piped in
     if len(words) < len(names):
         parser.error(f"missing {names[len(words)]}: expected {form}")

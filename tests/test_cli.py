@@ -252,6 +252,19 @@ def test_bad_rows_stop_the_query_unless_skipped(tmp_path, capsys):
     assert capsys.readouterr().err == ""
 
 
+def test_forgotten_columns_are_not_taken_for_piped_input(people, monkeypatch, capsys):
+    # As in a script or a scheduled job: standard input is not a terminal.
+    monkeypatch.setattr("sys.stdin", io.StringIO("name,age\nAnn,49\n"))
+    with pytest.raises(SystemExit) as stopped:
+        main(["-s", people])
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert "missing COLUMNS" in error and "is a file" in error
+    # A column list that is not a file name still reads the piped input.
+    assert main(["-s", "name"]) == 0
+    assert capsys.readouterr().out == "name\nAnn\n"
+
+
 def piped(data: bytes, *arguments, **environment):
     """Run the real command with bytes on standard input."""
     done = subprocess.run(
