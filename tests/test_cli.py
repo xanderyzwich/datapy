@@ -415,16 +415,29 @@ def test_other_output_errors_are_not_hidden(tmp_path, monkeypatch):
 
 def test_rows_are_written_before_the_input_ends():
     command = start("-sa", "-w", "n >= 0", stdin=subprocess.PIPE)
-    command.stdin.write(b"n\n" + b"".join(b"%d\n" % n for n in range(20_000)))
-    command.stdin.flush()  # more could follow: the pipe is still open
+    data = b"n\n" + b"".join(b"%d\n" % n for n in range(20_000))
+    ended = threading.Event()
+
+    def feed():
+        # Written from a thread: a pipe holds only a few kilobytes on Windows,
+        # so the command waits for this test to read its output while this
+        # test waits for the command to read its input.
+        command.stdin.write(data)
+        command.stdin.flush()  # more could follow: the pipe is still open
+        ended.wait(timeout=60)
+        command.stdin.close()
+
     first = []
+    feeder = threading.Thread(target=feed)
     reader = threading.Thread(target=lambda: first.append(command.stdout.readline()))
+    feeder.start()
     reader.start()
     reader.join(timeout=30)
     arrived = list(first)
-    command.stdin.close()
+    ended.set()
     reader.join()
     rest = command.stdout.read()  # let it finish writing
+    feeder.join()
     assert command.wait(timeout=60) == 0
     command.stdout.close()
     command.stderr.close()
