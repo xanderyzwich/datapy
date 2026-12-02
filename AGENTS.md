@@ -23,7 +23,9 @@ Do not reopen these without the maintainer asking.
 - **No runtime dependencies.** Only the Python standard library. Development
   tools go in the `dev` extra.
 - **Read-only.** Only `select` statements run. Datapy never modifies a data
-  file or writes anything else on a user's behalf.
+  file. The one file it writes is a schema, and only to a name the user
+  gives (`--schema-of FILE SCHEMA`, `Schema.save()`): never over an existing
+  file without `--force`, and never over the data file.
 - **SQLite is the engine.** Statements are executed by the standard library's
   `sqlite3`, not by a hand-written evaluator.
 - **One file per query.** Joins across files are not supported yet.

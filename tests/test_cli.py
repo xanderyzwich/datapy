@@ -9,6 +9,7 @@ import threading
 
 import pytest
 
+import datapy
 import datapy.cli
 from datapy.cli import main
 
@@ -299,6 +300,52 @@ def test_values_that_are_not_numbers_are_reported(tmp_path, capsys):
         )
         assert main(["-sa", str(path)]) == 0  # nothing compared, nothing checked
         assert capsys.readouterr().err == ""
+
+
+def test_schema_of_writes_a_schema_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "orders.csv").write_text("id;amount;zip\n1;10.50;01234\n")
+    expected = datapy.schema_of("orders.csv", delimiter=";").to_json()
+    assert main(["--schema-of", "orders.csv", "orders.json", "-d", ";"]) == 0
+    assert (tmp_path / "orders.json").read_text() == expected
+    assert capsys.readouterr() == ("", "")
+    # Printed with -, as for testing or comparing with a saved one.
+    assert main(["--schema-of", "orders.csv", "-", "-d", ";", "-t", "id"]) == 0
+    assert '{"name": "id", "type": "text"}' in capsys.readouterr().out
+
+
+def test_schema_of_keeps_an_existing_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("a\n1\n")
+    (tmp_path / "t.json").write_text("edited by hand")
+    assert main(["--schema-of", "t.csv", "t.json"]) == 1
+    assert "t.json already exists" in capsys.readouterr().err
+    assert (tmp_path / "t.json").read_text() == "edited by hand"
+    assert main(["--schema-of", "t.csv", "t.json", "--force"]) == 0
+    assert '"integer"' in (tmp_path / "t.json").read_text()
+    assert main(["--schema-of", "missing.csv", "x.json"]) == 1
+    assert "cannot read missing.csv" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        (["--schema-of", "t.csv"], "expected --schema-of FILE SCHEMA"),
+        (["--schema-of", "t.csv", "a", "b"], "expected --schema-of FILE SCHEMA"),
+        (["--schema-of", "-sa", "t.csv", "x"], "expected --schema-of FILE SCHEMA"),
+        (["--schema-of", "t.csv", "x", "-w", "a > 1"], "do not apply to --schema-of"),
+        (["--schema-of", "t.csv", "t.csv", "--force"], "t.csv is the data file"),
+        (["-sa", "t.csv", "--force"], "--force only applies to --schema-of"),
+    ],
+)
+def test_schema_of_usage_errors(tmp_path, monkeypatch, capsys, arguments, message):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("a\n1\n")
+    with pytest.raises(SystemExit) as stopped:
+        main(arguments)
+    assert stopped.value.code == 2
+    assert message in capsys.readouterr().err
+    assert (tmp_path / "t.csv").read_text() == "a\n1\n"
 
 
 def piped(data: bytes, *arguments, **environment):

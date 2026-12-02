@@ -9,6 +9,7 @@ datapy -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
 datapy -s COLUMNS FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
 datapy -sa FILE -q 'CLAUSES'
 datapy 'STATEMENT'
+datapy --schema-of FILE SCHEMA
 ```
 
 ## Operations
@@ -16,6 +17,7 @@ datapy 'STATEMENT'
 | Flag | Meaning |
 |---|---|
 | `-s`, `--select` | Select COLUMNS from FILE |
+| `--schema-of` | Describe FILE's columns and their types as JSON, and write it to SCHEMA to reuse with --schema |
 
 ## Clauses
 
@@ -39,6 +41,7 @@ With -s. Each takes one value, and they can be in any order.
 | `-t COLUMNS`, `--text COLUMNS` | Compare these columns as text even if they look like numbers, e.g. -t zip or -t 'zip, $4' |
 | `-H`, `--no-header` | The first line is data; refer to columns as $1, $2... |
 | `-k`, `--skip-bad-rows` | Keep going past rows with the wrong number of fields, leaving them out and reporting how many, instead of stopping at the first |
+| `--force` | With --schema-of, replace SCHEMA if it already exists |
 
 ## Other
 
@@ -56,6 +59,8 @@ arguments:
   COLUMNS     with -s, the columns to select, as one argument:
               name,job or 'name, $3'
   STATEMENT   without -s, a whole select statement in one set of quotes
+  SCHEMA      with --schema-of, the file to write the schema to, or - to
+              print it
 
 examples:
   datapy -sa people.csv
@@ -65,6 +70,7 @@ examples:
   datapy -sa people.csv -q 'where age > 40 order by name'
   datapy 'select name, job from people.csv where age > 40'
   cat people.csv | datapy -sa -w '$2 > 40' | head
+  datapy --schema-of orders.csv orders.json
 
 Rows are read and written as they go, so a query that only picks columns and
 filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of

@@ -15,6 +15,9 @@
   an `int` or a `decimal.Decimal` (which keeps the written form, such as
   `Decimal("10.50")`), and a value that is not a number as `None`.
   `typed=False` keeps strings; `typed=True` gives numbers without a schema.
+- `datapy --schema-of FILE SCHEMA` writes FILE's schema to the file SCHEMA,
+  or prints it when SCHEMA is `-`. It will not replace an existing file
+  without `--force`, nor write over the data file.
 
 ### Changed
 

@@ -20,13 +20,14 @@ import os
 import re
 import sys
 
-from datapy import DatapyError, __version__, stream
+from datapy import DatapyError, __version__, schema_of, stream
 
 USAGE = """\
 %(prog)s -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
        %(prog)s -s COLUMNS FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
        %(prog)s -sa FILE -q 'CLAUSES'
-       %(prog)s 'STATEMENT'"""
+       %(prog)s 'STATEMENT'
+       %(prog)s --schema-of FILE SCHEMA"""
 
 EPILOG = """\
 arguments:
@@ -35,6 +36,8 @@ arguments:
   COLUMNS     with -s, the columns to select, as one argument:
               name,job or 'name, $3'
   STATEMENT   without -s, a whole select statement in one set of quotes
+  SCHEMA      with --schema-of, the file to write the schema to, or - to
+              print it
 
 examples:
   datapy -sa people.csv
@@ -44,6 +47,7 @@ examples:
   datapy -sa people.csv -q 'where age > 40 order by name'
   datapy 'select name, job from people.csv where age > 40'
   cat people.csv | datapy -sa -w '$2 > 40' | head
+  datapy --schema-of orders.csv orders.json
 
 Rows are read and written as they go, so a query that only picks columns and
 filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
@@ -89,6 +93,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--select",
         action="store_true",
         help="select COLUMNS from FILE",
+    )
+
+    operations.add_argument(
+        "--schema-of",
+        action="store_true",
+        help="describe FILE's columns and their types as JSON, and write it "
+        "to SCHEMA to reuse with --schema",
     )
 
     clauses = parser.add_argument_group(
@@ -178,6 +189,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="keep going past rows with the wrong number of fields, leaving "
         "them out and reporting how many, instead of stopping at the first",
+    )
+
+    modifiers.add_argument(
+        "--force",
+        action="store_true",
+        help="with --schema-of, replace SCHEMA if it already exists",
     )
 
     other = parser.add_argument_group("other")
@@ -293,6 +310,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_intermixed_args(argv)
     args.query += literal
 
+    if args.schema_of:
+        return _write_schema(parser, args)
+    if args.force:
+        parser.error("--force only applies to --schema-of")
     statement = build_statement(parser, args)
     try:
         return _write(statement, args)
@@ -337,6 +358,28 @@ def _csv_writer(out, delimiter: str, ending: str, legacy=sys.version_info < (3, 
             _LineEnding(out, ending), delimiter=delimiter, lineterminator="\r\n"
         )
     return csv.writer(out, delimiter=delimiter, lineterminator=ending)
+
+
+def _write_schema(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    """Describe a data file and write the schema to the file named."""
+    if args.select or args.all or len(args.query) != 2:
+        parser.error("expected --schema-of FILE SCHEMA")
+    if build_clauses(parser, args):
+        parser.error("-w, -g, -o, -l and -q do not apply to --schema-of")
+    data, target = args.query
+    if target != "-" and os.path.exists(target) and os.path.samefile(data, target):
+        parser.error(f"{target} is the data file; give the schema another name")
+    delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
+    text = [name for value in args.text for name in value.split(",") if name.strip()]
+    try:
+        schema = schema_of(
+            data, header=not args.no_header, delimiter=delimiter, text=text
+        )
+        schema.save(target, force=args.force)
+    except DatapyError as error:
+        print(f"datapy: error: {error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def _reader_went_away(error: OSError, windows: bool = os.name == "nt") -> bool:
