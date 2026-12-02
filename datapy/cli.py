@@ -49,13 +49,18 @@ filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
 any size. Sorting, grouping and counting need every row first: those load
 the file into a temporary database on disk, not into memory.
 
-A column is treated as a number when every value in its first 1,000 rows is
-one. Use -t to keep a column as text.
+A column is compared as a number when every value in its first 1,000 rows is
+one. Use -t to compare a column as text. Values are written out exactly as
+they are in the file.
 
 Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
 text in single quotes:
   datapy -sa people.csv -w "name = 'Ann'"
+
+Every row must have one field per column. A row that does not stops the
+query, because its values can no longer be matched to columns; -k leaves
+such rows out instead. A comma inside a quoted field is not a new field.
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 """
@@ -156,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="COLUMNS",
         action="append",
         default=[],
-        help="keep these columns as text even if they look like numbers, "
+        help="compare these columns as text even if they look like numbers, "
         "e.g. -t zip or -t 'zip, $4'",
     )
     modifiers.add_argument(
@@ -164,6 +169,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-header",
         action="store_true",
         help="the first line is data; refer to columns as $1, $2...",
+    )
+
+    modifiers.add_argument(
+        "-k",
+        "--skip-bad-rows",
+        action="store_true",
+        help="keep going past rows with the wrong number of fields, leaving "
+        "them out and reporting how many, instead of stopping at the first",
     )
 
     other = parser.add_argument_group("other")
@@ -272,12 +285,20 @@ def main(argv: list[str] | None = None) -> int:
     args.query += literal
 
     statement = build_statement(parser, args)
+    if hasattr(sys.stdout, "reconfigure"):
+        # Input is read as UTF-8 whatever the locale, so output is written
+        # the same way: what was read can always be written back.
+        sys.stdout.reconfigure(encoding="utf-8")
     delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
     text = [name for value in args.text for name in value.split(",") if name.strip()]
     writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")
     try:
         with stream(
-            statement, header=not args.no_header, delimiter=delimiter, text=text
+            statement,
+            header=not args.no_header,
+            delimiter=delimiter,
+            text=text,
+            skip_bad_rows=args.skip_bad_rows,
         ) as rows:
             if not args.no_header:
                 writer.writerow(rows.columns)
@@ -286,6 +307,13 @@ def main(argv: list[str] | None = None) -> int:
                 if count % FLUSH_ROWS == 0:
                     sys.stdout.flush()
         sys.stdout.flush()
+        if rows.skipped:
+            noun = "row" if rows.skipped == 1 else "rows"
+            print(
+                f"datapy: skipped {rows.skipped} {noun} with the wrong number "
+                "of fields",
+                file=sys.stderr,
+            )
     except DatapyError as error:
         sys.stdout.flush()
         print(f"datapy: error: {error}", file=sys.stderr)

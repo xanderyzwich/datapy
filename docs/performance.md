@@ -13,6 +13,10 @@ choose; the result is the same either way.
 | picks columns and filters rows: `-s`, `-w`, `-l` | **streamed**: rows are read, checked and written a batch at a time | small and fixed, whatever the file size |
 | sorts, groups, counts, removes duplicates, or uses a subquery: `-o`, `-g`, `count(*)`... | **loaded**: the file is first copied into a temporary database on disk | small and fixed; uses temporary disk space about the size of the file |
 
+A numeric column that a query both returns and sorts or filters by is stored
+twice in that temporary database, once as written and once as a number.
+Columns the query does not work with are stored once, as written.
+
 A streamed query starts writing rows almost immediately and stops reading the
 file as soon as it has enough, so these return at once on a file of any size:
 
@@ -41,14 +45,16 @@ such as `tail -f`.
 
 ## Column types come from the first 1,000 rows
 
-To avoid reading a file twice, datapy decides whether each column is a number
-or text from its first 1,000 rows. For a file with fewer rows than that,
-every row is considered.
+To avoid reading a file twice, datapy decides whether each column is compared
+as a number or as text from its first 1,000 rows. For a file with fewer rows
+than that, every row is considered.
 
-If a column looks numeric at the start but is not really (an id column whose
-first leading zero appears on row 5,000, say), later values are affected: a
-value that is not a number at all stays text, but `007` would be read as `7`.
-Tell datapy to keep such a column as text:
+Values are always written out as they are in the file, so this only affects
+filtering, sorting and arithmetic. If a column looks numeric at the start but
+is not really (an id column whose first leading zero appears on row 5,000,
+say), a later `007` is still compared as the number 7, and a later value that
+is not a number at all sorts after every number. Tell datapy to compare such
+a column as text:
 
 ```sh
 datapy -sa parts.csv -t code
@@ -63,14 +69,14 @@ WSL2) and are only meant to show the shape: compare the rows with each other.
 
 | Task | Tool | 2,000,000 rows (84 MB) | 10,000,000 rows (426 MB) |
 |---|---|---|---|
-| filter rows | datapy | 2.5 s, 20 MB | 12.3 s, 20 MB |
-| filter rows | awk | 0.7 s, 4 MB | 3.5 s, 4 MB |
-| first 10 matches | datapy | 0.0 s, 16 MB | 0.0 s, 16 MB |
-| count per city | datapy | 3.1 s, 21 MB | 15.2 s, 21 MB |
-| count per city | awk | 0.6 s, 4 MB | 2.9 s, 4 MB |
-| sort by amount | datapy | 5.7 s, 21 MB | 27.6 s, 22 MB |
-| sort by amount | sort | 0.4 s, 335 MB | 2.3 s, 1,654 MB |
-| filter rows, piped in | datapy | 2.6 s, 20 MB | 12.8 s, 20 MB |
+| filter rows | datapy | 2.8 s, 20 MB | 14.2 s, 20 MB |
+| filter rows | awk | 0.7 s, 4 MB | 3.8 s, 4 MB |
+| first 10 matches | datapy | 0.0 s, 16 MB | 0.0 s, 17 MB |
+| count per city | datapy | 2.9 s, 21 MB | 13.9 s, 21 MB |
+| count per city | awk | 0.6 s, 4 MB | 3.1 s, 4 MB |
+| sort by amount | datapy | 6.0 s, 21 MB | 30.9 s, 22 MB |
+| sort by amount | sort | 0.4 s, 333 MB | 2.2 s, 1,652 MB |
+| filter rows, piped in | datapy | 2.8 s, 20 MB | 14.3 s, 20 MB |
 
 In short: memory stays at about 20 MB however large the file is, and datapy
 takes roughly four to five times as long as `awk` for filtering and counting.

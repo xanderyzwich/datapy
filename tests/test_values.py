@@ -1,0 +1,207 @@
+"""Values come back exactly as they are in the file, but compare as numbers."""
+
+import pytest
+
+import datapy
+from datapy import _datafile, _reader
+from datapy._statement import rewrite
+
+ITEMS = """item,price,qty,code
+a,10.50,+5,007
+b,3,12,10
+c,1e3,7,3
+d,,2,
+e,10.5,30,44
+"""
+
+
+@pytest.fixture(params=["streamed or loaded", "opened"])
+def run(request, tmp_path, monkeypatch):
+    """Run a statement through `datapy.query` or through an open file."""
+    (tmp_path / "items.csv").write_text(ITEMS)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(_datafile, "BATCH_ROWS", 2)
+
+    def run(statement):
+        if request.param == "opened":
+            with datapy.open("items.csv") as items:
+                result = items.query(statement)
+        else:
+            result = datapy.query(statement)
+        return result.columns, [tuple(row) for row in result]
+
+    return run
+
+
+def test_every_value_is_returned_as_written(run):
+    columns, rows = run("select * from items.csv")
+    assert columns == ["item", "price", "qty", "code"]
+    assert rows == [
+        ("a", "10.50", "+5", "007"),
+        ("b", "3", "12", "10"),
+        ("c", "1e3", "7", "3"),
+        ("d", None, "2", None),
+        ("e", "10.5", "30", "44"),
+    ]
+
+
+F = "from items.csv"
+
+FIRST_COLUMN = [
+    # Filtering and sorting use the number; the output keeps the text.
+    (f"select price {F} where price > 4", ["10.50", "1e3", "10.5"]),
+    (f"select * {F} where qty < 6", ["a", "d"]),
+    (f"select price {F} order by price, item", [None, "3", "10.50", "10.5", "1e3"]),
+    (f"select qty {F} order by qty desc limit 2", ["30", "12"]),
+    (f"select qty, item {F} order by 1 desc limit 2", ["30", "12"]),
+    (f"select $3 {F} where $3 between 5 and 7 order by $3", ["+5", "7"]),
+    (f'select "QTY" {F} where "Qty" in (5, 7) order by qTy', ["+5", "7"]),
+    # An alias still means the number when it is compared or sorted.
+    (f"select qty as n {F} where n > 10 order by n desc", ["30", "12"]),
+    (f"select qty n {F} order by n limit 1", ["2"]),
+    (f"select i.qty {F} i where i.qty > 10 order by i.qty", ["12", "30"]),
+    (f"select qty {F} as i where qty > 10 order by i.qty", ["12", "30"]),
+    (f"select i.* {F} i where qty = 5", ["a"]),
+    (f"select distinct qty {F} where qty > 10 order by qty", ["12", "30"]),
+    (f"select price {F} where price = 10.5 order by item", ["10.50", "10.5"]),
+    (f"select price {F} where price is null", [None]),
+    (f"select price {F} where price = ''", [None]),
+    (f"select qty {F} where (qty > 10 and (qty < 20))", ["12"]),
+    (f"select qty {F} where qty > (select avg(qty) {F})", ["12", "30"]),
+    (
+        f"select price, count(*) {F} group by price order by price",
+        [None, "3", "10.50", "1e3"],
+    ),
+    # Anything worked out is a number.
+    (f"select price * 2 {F} where item = 'a'", [21.0]),
+    (f"select max(qty) {F}", [30]),
+    (f"select qty + 0 {F} where item = 'a'", [5]),
+    # Not a plain select: numbers are returned as numbers.
+    (f"select qty {F} where qty > 20 union select qty {F} where qty < 3", [2, 30]),
+    (f"select * from (select * {F}) where qty > 20", ["e"]),
+    (f"select qty from (select * {F}) where qty = 5", [5]),
+]
+
+
+@pytest.mark.parametrize("statement, expected", FIRST_COLUMN)
+def test_first_column_of(run, statement, expected):
+    assert [row[0] for row in run(statement)[1]] == expected
+
+
+def test_column_names_are_unchanged(run):
+    statement = f"select QTY, qty * 2, qty as n, item, max(qty, 1) {F} limit 1"
+    assert run(statement)[0] == ["qty", "qty * 2", "n", "item", "max(qty, 1)"]
+    assert run(f"select * {F} where qty > 1 order by price")[0] == [
+        "item",
+        "price",
+        "qty",
+        "code",
+    ]
+    assert run(f"select * from (select * {F})")[0] == ["item", "price", "qty", "code"]
+
+
+def test_text_columns_are_untouched(run):
+    assert [row[0] for row in run(f"select code {F} order by code")[1]] == [
+        None,
+        "007",
+        "10",
+        "3",
+        "44",
+    ]
+
+
+@pytest.mark.parametrize(
+    "statement, layout",
+    [
+        ("select * from t.csv", {"n": "text", "m": "text"}),
+        ("select n from t.csv where s = 'x'", {"n": "text", "m": "text"}),
+        ("select s from t.csv where n > 1", {"n": "number", "m": "text"}),
+        ("select n, m + 1 from t.csv", {"n": "text", "m": "number"}),
+        ("select n from t.csv order by n", {"n": "both", "m": "text"}),
+        ("select * from t.csv where $3 > 1", {"n": "text", "m": "both"}),
+        ("select n as x from t.csv order by x", {"n": "both", "m": "text"}),
+        ("select n, s from t.csv order by 1", {"n": "both", "m": "text"}),
+        (
+            "select n from t.csv union select m from t.csv",
+            {"n": "number", "m": "number"},
+        ),
+    ],
+)
+def test_a_column_is_stored_as_a_number_only_when_the_statement_needs_it(
+    statement, layout
+):
+    assert rewrite(statement, "t.csv", ["s", "n", "m"], ["n", "m"]).layout == layout
+
+
+BIG = """id,name
+12345678901234567890,a
+12345678901234567891,b
+5,c
+,d
+99999999999999999999999999,e
+"""
+
+
+@pytest.mark.parametrize(
+    "clauses, expected",
+    [
+        ("", ["a", "b", "c", "d", "e"]),
+        ("where id > 12345678901234567890", ["b", "e"]),
+        ("where id = 12345678901234567891", ["b"]),
+        ("where id < 12345678901234567891 order by id", ["c", "a"]),
+        ("where id in (12345678901234567890, 5)", ["a", "c"]),
+        ("where id between 6 and 12345678901234567890", ["a"]),
+        ("where id is null", ["d"]),
+        ("order by id desc limit 3", ["e", "b", "a"]),
+        ("where id = (select max(id) from big.csv)", ["e"]),
+    ],
+)
+def test_numbers_too_large_for_sqlite_compare_exactly(
+    tmp_path, monkeypatch, clauses, expected
+):
+    (tmp_path / "big.csv").write_text(BIG)
+    monkeypatch.chdir(tmp_path)
+    statement = f"select name, id from big.csv {clauses}"
+    result = datapy.query(statement)
+    assert [row["name"] for row in result] == expected
+    assert all(row["id"] is None or row["id"] in BIG for row in result)
+    with datapy.open("big.csv") as opened:
+        assert [row["name"] for row in opened.query(statement)] == expected
+
+
+def test_a_column_named_like_the_stored_copy(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("n,n:text\n1.50,a\n2,b\n")
+    assert rewrite(
+        "select * from t where n < 2", "t", ["n", "n:text"], ["n"]
+    ).layout == {"n": "both"}
+    result = datapy.query(f"select * from {path} where n < 2")
+    assert result.columns == ["n", "n:text"]
+    assert [tuple(row) for row in result] == [("1.50", "a")]
+
+
+def test_other_values_in_a_column_of_very_large_numbers(tmp_path, monkeypatch):
+    # The type comes from the first rows; later values may be anything.
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text("id\n12345678901234567890\n7\nn/a\n2.5\nabc\n1e30\n")
+    in_order = ["2.5", "7", "12345678901234567890", "1e30", "abc", "n/a"]
+    statement = f"select id from {path} order by id"
+    assert [row[0] for row in datapy.query(statement)] == in_order
+    with datapy.open(path) as opened:
+        assert [row[0] for row in opened.query("select id from t order by id")] == (
+            in_order
+        )
+    over_five = f"select id from {path} where id > 5 and id < 99999999999999999999"
+    assert [row[0] for row in datapy.query(over_five)] == ["12345678901234567890", "7"]
+
+
+def test_bad_rows_are_counted_as_they_are_reached(tmp_path, monkeypatch):
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
+    monkeypatch.setattr(_datafile, "BATCH_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,2\n3,4\n5\n6,7\n8,9,10\n11,12\n")
+    with datapy.stream(f"select a from {path}", skip_bad_rows=True) as result:
+        assert result.streamed and result.skipped == 0
+        assert [row[0] for row in result] == ["1", "3", "6", "11"]
+        assert result.skipped == 2

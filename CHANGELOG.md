@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- A column you select is returned exactly as it is written in the file.
+  Numeric columns used to be converted, so `10.50` came back as `10.5`, `3`
+  in a column of decimals as `3.0`, `+5` as `5`, and a leading zero after the
+  first 1,000 rows was dropped. Filtering, sorting and arithmetic still use
+  the number. In Python a selected column is now a string; select `age + 0`
+  for a number.
+- Whole numbers too large for 64 bits, such as 20-digit ids, are returned
+  and compared exactly. They used to be rounded, so two different ids could
+  come back as the same value.
+- Files that are not UTF-8 can be read. A byte that is not valid UTF-8 is
+  read as Windows-1252, the encoding Excel writes, and Excel's "Unicode
+  Text" (UTF-16) is recognised. Such a file used to stop the query.
+- Piped input is decoded the same way as a file. It used to follow the
+  locale: non-UTF-8 bytes crashed with a traceback, and a byte-order mark
+  made the first column impossible to name. Output is always UTF-8.
+- A row with too few fields stops the query, as one with too many already
+  did. It used to be filled out with empty values, which hid a broken line.
+  `-k` / `--skip-bad-rows` (`skip_bad_rows=True` in Python) leaves out rows
+  with the wrong number of fields and reports how many.
+
+- `is distinct from` and a comment containing the word `from` are no longer
+  mistaken for a second file. Comments in a statement are now ignored.
+- An empty field is `null` in every column. Before, it was `null` in a numeric
+  column and an empty string in a text column, so neither `is null` nor
+  `= ''` found every blank. A column compared with `''` now means `is null`.
+
 ## 0.2.0
 
 The first working release. Version 0.1 on PyPI was an empty placeholder.

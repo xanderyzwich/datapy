@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import codecs
 import csv
+import io
 import itertools
 import re
 import sys
@@ -21,19 +23,84 @@ STDIN = "-"
 SAMPLE_ROWS = 1000
 
 
+def _windows_1252(error: UnicodeError):
+    """Read bytes that are not UTF-8 as Windows-1252, the encoding Excel writes.
+
+    Used as a decoding error handler, so it costs nothing on a file that is
+    UTF-8 and only runs on the bytes that are not.
+    """
+    raw = error.object[error.start : error.end]
+    try:
+        return raw.decode("cp1252"), error.end
+    except UnicodeDecodeError:
+        return raw.decode("latin-1"), error.end  # the five bytes cp1252 lacks
+
+
+codecs.register_error("datapy-windows-1252", _windows_1252)
+
+
+def decoded(binary) -> io.TextIOWrapper:
+    """Wrap a binary stream as text.
+
+    UTF-8, with or without a byte-order mark, is the expected encoding. Bytes
+    that are not valid UTF-8 are read as Windows-1252 rather than refused, and
+    a UTF-16 byte-order mark (Excel's "Unicode Text") switches to UTF-16.
+    """
+    mark = binary.peek(2)[:2]
+    encoding = "utf-16" if mark in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return io.TextIOWrapper(
+        binary, encoding=encoding, errors="datapy-windows-1252", newline=""
+    )
+
+
+#: The type of a column of whole numbers too large for SQLite's 64-bit
+#: integer. It is stored as text and compared by `compare_numbers`.
+BIG = "BIG"
+#: The collation that compares such a column.
+NUMBER_ORDER = "datapy_number"
+
+
 def column_type(values: list) -> str:
-    """Pick a SQLite type for a column from a sample of its values.
+    """Pick a type for a column from a sample of its values.
 
     A column is numeric only if every non-empty sampled value is; values such
-    as ``00123`` keep their leading zeros by making the column text.
+    as ``00123`` are compared as text.
     """
     present = [value.strip() for value in values if value and value.strip()]
     if present and all(_INTEGER.fullmatch(value) for value in present):
         if all(-_INT64_LIMIT <= int(value) < _INT64_LIMIT for value in present):
             return "INTEGER"
+        return BIG
     if present and all(_REAL.fullmatch(value) for value in present):
         return "REAL"
     return "TEXT"
+
+
+def _number(text: str):
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return float(text)
+        except ValueError:
+            return None
+
+
+def compare_numbers(left: str, right: str) -> int:
+    """Order two values as numbers, exactly, however many digits they have.
+
+    SQLite calls this for every comparison on a `BIG` column, which is slower
+    than its own comparison but does not round. A value that is not a number
+    sorts after every number, as it does in SQLite.
+    """
+    a, b = _number(left), _number(right)
+    if a is None or b is None:
+        if a is not None:
+            return -1
+        if b is not None:
+            return 1
+        a, b = left, right
+    return (a > b) - (a < b)
 
 
 class Source:
@@ -43,19 +110,35 @@ class Source:
     rest is read as `rows()` is consumed, which can happen once.
     """
 
-    def __init__(self, path: str, *, header: bool, delimiter: str, text=()):
+    def __init__(
+        self,
+        path: str,
+        *,
+        header: bool,
+        delimiter: str,
+        text=(),
+        skip_bad_rows: bool = False,
+    ):
         if len(delimiter) != 1:
             raise DatapyError(
                 f"delimiter must be a single character, got {delimiter!r}"
             )
         self.path = path
+        #: Rows left out so far because they had the wrong number of fields.
+        self.skipped = 0
+        self._skip_bad_rows = skip_bad_rows
         self.label = "standard input" if path == STDIN else path
         self._handle = None
+        self._owned = path != STDIN
         try:
-            if path == STDIN:
-                handle = sys.stdin
+            if self._owned:
+                handle = self._handle = decoded(open(path, "rb"))
+            elif hasattr(sys.stdin, "buffer"):
+                # Read the bytes ourselves, so that a pipe is decoded exactly
+                # as a file is, whatever the locale says.
+                handle = self._handle = decoded(sys.stdin.buffer)
             else:
-                handle = self._handle = open(path, newline="", encoding="utf-8-sig")
+                handle = sys.stdin  # replaced with a text stream by the caller
         except OSError as error:
             raise DatapyError(self._cannot("read", error)) from error
         self._reader = csv.reader(handle, delimiter=delimiter, skipinitialspace=True)
@@ -71,7 +154,7 @@ class Source:
                 leading = []
             else:
                 self.columns = [f"${i}" for i in range(1, len(first) + 1)]
-                leading = [self._fit(first)]
+                leading = [first]
             self._check_names()
             self._rest = self._fitted()
             self._sample = leading + list(
@@ -90,15 +173,28 @@ class Source:
             self.close()
             raise
 
+    @property
+    def numeric(self) -> list[str]:
+        """The columns that are compared as numbers."""
+        return [
+            name
+            for name, kind in zip(self.columns, self.types)
+            if kind in ("INTEGER", "REAL")
+        ]
+
     def rows(self):
         """Every row in the file, each padded to the full width. Single use."""
         sample, self._sample = self._sample, []
         return itertools.chain(sample, self._rest)
 
     def close(self) -> None:
-        if self._handle is not None:
-            self._handle.close()
-            self._handle = None
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        if self._owned:
+            handle.close()
+        else:
+            handle.detach()  # leave standard input itself open
 
     def _cannot(self, verb: str, error: Exception) -> str:
         return (
@@ -119,20 +215,25 @@ class Source:
             if row:
                 yield row
 
-    def _fit(self, row: list) -> list:
-        width = len(self.columns)
-        if len(row) > width:
-            raise DatapyError(
-                f"{self.label}: line {self._reader.line_num} has {len(row)} fields, "
-                f"expected {width}"
-            )
-        if len(row) < width:
-            row.extend([None] * (width - len(row)))
-        return row
-
     def _fitted(self):
+        """Rows with one field per column.
+
+        Any other row means the file is damaged or a delimiter is not
+        quoted, and its values can no longer be matched to columns: it stops
+        the query, or is counted and left out when bad rows are skipped.
+        """
+        width = len(self.columns)
         for row in self._lines():
-            yield self._fit(row)
+            if len(row) == width:
+                yield row
+            elif self._skip_bad_rows:
+                self.skipped += 1
+            else:
+                fields = "1 field" if len(row) == 1 else f"{len(row)} fields"
+                raise DatapyError(
+                    f"{self.label}: line {self._reader.line_num} has {fields}, "
+                    f"expected {width}"
+                )
 
     def _check_names(self) -> None:
         seen = set()

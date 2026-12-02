@@ -60,9 +60,26 @@ Do not reopen these without the maintainer asking.
   temporary on-disk database.** The check that decides must stay conservative:
   if a statement is not provably row-by-row, load it. Both paths must return
   identical rows, and `tests/test_stream.py` compares them.
-- **Column types come from the first 1,000 rows**, with `-t` / `text=` to keep
-  a column as text. Do not switch to typing each value on its own (the awk
-  behaviour) or to reading the file twice.
+- **Column types come from the first 1,000 rows**, with `-t` / `text=` to
+  compare a column as text. Do not switch to typing each value on its own
+  (the awk behaviour) or to reading the file twice.
+- **A selected column is returned exactly as it is written in the file.** The
+  type only decides how a column is compared, sorted and calculated with. A
+  numeric column is stored as text, plus a number column when the statement
+  works with it; `rewrite` in `_statement.py` decides which. Never return a
+  converted value for a plain column, on either entry point.
+- **Input is UTF-8, with Windows-1252 for any byte that is not**, decided a
+  byte at a time by a decoding error handler so that clean input costs
+  nothing. Files and standard input are decoded by the same code, never by
+  the locale. Output is UTF-8. Do not add encoding detection that reads
+  ahead or scans the file.
+- **A row must have one field per column.** Too few or too many stops the
+  query; `-k` / `skip_bad_rows` skips and counts such rows. Never pad or
+  truncate a row to make it fit.
+- **An empty field is null in every column**, and a column compared with `''`
+  is read as `is null`.
+- **Statements are read through the tokenizer in `_statement.py`.** Do not
+  add a regular expression over raw statement text.
 - **Speed is secondary to predictability**, but measure before and after any
   change to the read or query path with `python tools/benchmark.py`.
 

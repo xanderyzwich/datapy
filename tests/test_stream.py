@@ -81,7 +81,7 @@ def test_reading_stops_when_enough_rows_are_found(tmp_path):
     path.write_text("\n".join(lines) + "\n")
     assert len(datapy.query(f"select * from {path} limit 3")) == 3
     with datapy.stream(f"select * from {path}") as result:
-        assert next(result)["a"] == 1
+        assert next(result)["a"] == "1"
     with pytest.raises(DatapyError, match="line 5002 has 4 fields"):
         datapy.query(f"select * from {path}")
     with pytest.raises(DatapyError, match="line 5002 has 4 fields"):
@@ -115,9 +115,11 @@ def test_types_come_from_the_first_rows(tmp_path, monkeypatch):
     path = tmp_path / "t.csv"
     path.write_text("id,code\n1,10\n2,20\n3,30\nx,007\n5,\n")
     result = rows(datapy.query(f"select id, code from {path}"))
-    # Both columns looked numeric in the sample: a later value that is not a
-    # number stays text, and a later leading zero is lost.
-    assert result == [(1, 10), (2, 20), (3, 30), ("x", 7), (5, None)]
+    # Whatever the sample decided, values come back as they are in the file.
+    assert result == [("1", "10"), ("2", "20"), ("3", "30"), ("x", "007"), ("5", None)]
+    # Both columns looked numeric in the sample, so they compare as numbers.
+    assert rows(datapy.query(f"select code from {path} where code < 8")) == [("007",)]
+    assert rows(datapy.query(f"select code + 0 from {path} where id = 'x'")) == [(7,)]
 
 
 def test_text_keeps_a_column_as_text(tmp_path, monkeypatch):
@@ -142,4 +144,4 @@ def test_number_formats_are_read_the_same_on_both_paths(tmp_path, value):
         loaded = rows(data.query("select n, typeof(n) from t"))
     assert streamed == loaded
     assert streamed[0][1] in ("integer", "real")
-    assert streamed[0][0] == float(value)
+    assert streamed[0][0] == value.lstrip()  # the reader drops leading spaces

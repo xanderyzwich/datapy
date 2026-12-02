@@ -29,7 +29,7 @@ functions all work.
 
 ```python
 >>> show("select name, age from people.csv where age > 40 order by age desc")
-[('Cy', 101), ('Ann', 49)]
+[('Cy', '101'), ('Ann', '49')]
 >>> show("select count(*), max(age) from people.csv")
 [(3, 101)]
 >>> show("select upper(name) from people.csv where job like '%ent' limit 1")
@@ -69,17 +69,18 @@ needs double quotes in the statement: `select "first name" from ...`.
 ## Column types
 
 Every value in a text file starts as text. Datapy looks at the first 1,000
-rows of each column and treats it as a number only when every non-empty value
-there is one:
+rows of each column and compares it as a number only when every non-empty
+value there is one:
 
-| Values in the column | Treated as |
+| Values in the column | Compared as |
 |---|---|
 | all whole numbers, e.g. `7`, `-12` | integer |
 | all numbers, some with a decimal point or exponent, e.g. `2.5`, `1e3` | real |
+| all whole numbers, some too large for 64 bits (more than 18 digits) | number, compared exactly |
 | anything else | text |
 
-So comparisons on a numeric column are numeric. As text, `"7"` would sort
-after `"49"`:
+So `where`, `order by` and arithmetic on a numeric column are numeric. As
+text, `"7"` would sort after `"49"`:
 
 ```python
 >>> show("select name from people.csv where age > 40 order by age")
@@ -87,17 +88,14 @@ after `"49"`:
 
 ```
 
-A number with a leading zero, such as a zip code, is kept as text so the zero
-is not lost:
+A number with a leading zero, such as a zip code, is compared as text.
 
-```python
->>> show("select zip from people.csv where name = 'Ann'")
-[('01234',)]
+A column of very long whole numbers, such as 20-digit ids, is compared digit
+for digit rather than rounded. Sorting or grouping by such a column is slower
+than by an ordinary number.
 
-```
-
-If a column only looks numeric in its first 1,000 rows, keep it as text with
-`-t` on the command line or `text=` in Python:
+If a column only looks numeric in its first 1,000 rows, compare it as text
+with `-t` on the command line or `text=` in Python:
 
 ```python
 >>> with datapy.open("people.csv", text=["age"]) as as_text:
@@ -106,8 +104,52 @@ If a column only looks numeric in its first 1,000 rows, keep it as text with
 
 ```
 
-An empty field in a numeric column is `null`. A row with fewer fields than the
-header has `null` for the missing ones; a row with more fields is an error.
+## What comes back
+
+A column you select comes back exactly as it is written in the file, whatever
+it is compared as. A price of `10.50` stays `10.50`, and an id keeps its
+leading zeros. In Python these values are strings:
+
+```python
+>>> show("select name, age, zip from people.csv where age > 40 order by age")
+[('Ann', '49', '01234'), ('Cy', '101', '99501')]
+
+```
+
+A value that is worked out is a number:
+
+```python
+>>> show("select age + 1, age * 1.5 from people.csv where name = 'Bob'")
+[(8, 10.5)]
+>>> show("select max(age), count(*) from people.csv")
+[(101, 3)]
+
+```
+
+So to get a column as a number in Python, select `age + 0`, or convert the
+string yourself.
+
+Two kinds of statement return numeric columns as numbers instead: one that
+combines selects with `union`, `intersect` or `except`, and one that selects
+from a subquery.
+
+## Empty fields
+
+A csv file has no way to write "no value", so an empty field is read as
+`null` in every column. Find them with `is null`. Because `null` never equals anything, a column compared
+with `''` is read the same way: `job = ''` means `job is null`, and
+`job != ''` means `job is not null`.
+
+## Rows with the wrong number of fields
+
+Every row must have exactly one field per column. A row with more or fewer
+stops the query with the line number, because its values can no longer be
+matched to columns. A comma inside a quoted field is part of that field, not
+a new one, and blank lines are ignored.
+
+To carry on past such rows, use `-k` (`--skip-bad-rows`) on the command line,
+which reports how many were left out, or `skip_bad_rows=True` in Python,
+where the count is in `skipped`.
 
 ## Naming the file
 
@@ -131,5 +173,9 @@ the path it was opened with, the file name, or the name without its extension:
   counts needs temporary disk space about the size of the file. See
   [large files, pipes and memory](performance.md).
 - Column types are decided from the first 1,000 rows.
-- Files are read as UTF-8.
+- Files and piped input are read as UTF-8. A byte that is not valid UTF-8 is
+  read as Windows-1252, which is what Excel writes, so those files work too;
+  a file in some other older encoding will come out with wrong characters
+  rather than an error. Excel's "Unicode Text" (UTF-16) is recognised.
+  Output is always UTF-8.
 - The delimiter is a single character.
