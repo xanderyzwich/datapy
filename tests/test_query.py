@@ -80,7 +80,7 @@ def test_dollar_and_from_inside_strings_are_left_alone(tmp_path):
 
 def test_missing_and_empty_fields(tmp_path):
     path = tmp_path / "t.csv"
-    path.write_text("a,b\n1,\n2\n3,4\n")
+    path.write_text("a,b\n1,\n2,\n3,4\n")
     assert rows(query(f"select a from {path} where b is null order by a")) == [
         ("1",),
         ("2",),
@@ -89,7 +89,7 @@ def test_missing_and_empty_fields(tmp_path):
 
 def test_an_empty_field_is_null_in_every_column(tmp_path):
     path = tmp_path / "t.csv"
-    path.write_text("name,job,age\nAnn,,\nBob\nCy,dev,30\n")
+    path.write_text("name,job,age\nAnn,,\nBob,,\nCy,dev,30\n")
 
     def names(condition):
         return [row["name"] for row in query(f"select * from {path} where {condition}")]
@@ -197,6 +197,37 @@ def test_too_many_fields(tmp_path):
     path.write_text("a,b\n1,2,3\n")
     with pytest.raises(DatapyError, match="line 2 has 3 fields"):
         query(f"select * from {path}")
+
+
+RAGGED = 'a,b\n1,2\n3\n4,5,6\n"7,7",8\n\n9,\n'
+
+
+def test_too_few_fields(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text(RAGGED)
+    with pytest.raises(DatapyError, match="line 3 has 1 field, expected 2"):
+        query(f"select * from {path}")
+    with pytest.raises(DatapyError, match="line 3 has 1 field, expected 2"):
+        datapy.open(path)
+
+
+def test_skip_bad_rows(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text(RAGGED)
+    # A comma inside quotes is not a new field, and a blank line is not a row.
+    kept = [("1", "2"), ("7,7", "8"), ("9", None)]
+    assert rows(query(f"select * from {path}", skip_bad_rows=True)) == kept
+    with datapy.stream(f"select * from {path}", skip_bad_rows=True) as result:
+        assert result.skipped == 2  # both are within the rows read up front
+        assert rows(result) == kept
+    with datapy.stream(f"select count(*) from {path}", skip_bad_rows=True) as result:
+        assert rows(result) == [(3,)]
+        assert result.skipped == 2
+    with datapy.open(path, skip_bad_rows=True) as data:
+        assert data.skipped == 2
+        assert len(data.query("select * from t")) == 3
+    with datapy.open(tmp_path / "t.csv", skip_bad_rows=True, header=False) as data:
+        assert data.skipped == 2 and len(data.query("select * from t")) == 4
 
 
 def test_duplicate_header(tmp_path):

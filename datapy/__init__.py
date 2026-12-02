@@ -25,13 +25,26 @@ for _public in (DataFile, DatapyError, Result, Stream):
 del _public
 
 
-def open(path, *, header: bool = True, delimiter: str = ",", text=()) -> DataFile:
+def open(
+    path,
+    *,
+    header: bool = True,
+    delimiter: str = ",",
+    text=(),
+    skip_bad_rows: bool = False,
+) -> DataFile:
     """Open a file for querying. Use it in a `with` block.
 
-    Returns a `DataFile`; see that class for what `header`, `delimiter` and
-    `text` mean.
+    Returns a `DataFile`; see that class for what `header`, `delimiter`,
+    `text` and `skip_bad_rows` mean.
     """
-    return DataFile(path, header=header, delimiter=delimiter, text=text)
+    return DataFile(
+        path,
+        header=header,
+        delimiter=delimiter,
+        text=text,
+        skip_bad_rows=skip_bad_rows,
+    )
 
 
 # "open" is left out so that `from datapy import *` does not shadow the builtin.

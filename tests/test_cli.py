@@ -233,6 +233,25 @@ def test_python_dash_m(people):
     assert done.stdout == "name,age\nAnn,49\n"
 
 
+def test_bad_rows_stop_the_query_unless_skipped(tmp_path, capsys):
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,2\n3\n4,5,6\n7,8\n")
+    assert main(["-sa", str(path)]) == 1
+    assert "line 3 has 1 field, expected 2" in capsys.readouterr().err
+    for flag in ("-k", "--skip-bad-rows"):
+        assert main(["-sa", str(path), flag]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "a,b\n1,2\n7,8\n"
+        assert captured.err == (
+            "datapy: skipped 2 rows with the wrong number of fields\n"
+        )
+    assert main(["-sak", str(path), "-w", "a = 1"]) == 0
+    assert capsys.readouterr().out == "a,b\n1,2\n"
+    path.write_text("a,b\n1,2\n7,8\n")
+    assert main(["-sak", str(path)]) == 0
+    assert capsys.readouterr().err == ""
+
+
 def piped(data: bytes, *arguments, **environment):
     """Run the real command with bytes on standard input."""
     done = subprocess.run(

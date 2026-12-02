@@ -136,12 +136,20 @@ from a subquery.
 ## Empty fields
 
 A csv file has no way to write "no value", so an empty field is read as
-`null` in every column, and so is a field missing from the end of a row. Find
-them with `is null`. Because `null` never equals anything, a column compared
+`null` in every column. Find them with `is null`. Because `null` never equals anything, a column compared
 with `''` is read the same way: `job = ''` means `job is null`, and
 `job != ''` means `job is not null`.
 
-A row with more fields than the header is an error.
+## Rows with the wrong number of fields
+
+Every row must have exactly one field per column. A row with more or fewer
+stops the query with the line number, because its values can no longer be
+matched to columns. A comma inside a quoted field is part of that field, not
+a new one, and blank lines are ignored.
+
+To carry on past such rows, use `-k` (`--skip-bad-rows`) on the command line,
+which reports how many were left out, or `skip_bad_rows=True` in Python,
+where the count is in `skipped`.
 
 ## Naming the file
 

@@ -58,6 +58,10 @@ redirects and expands * and $1. Use double quotes when the value contains
 text in single quotes:
   datapy -sa people.csv -w "name = 'Ann'"
 
+Every row must have one field per column. A row that does not stops the
+query, because its values can no longer be matched to columns; -k leaves
+such rows out instead. A comma inside a quoted field is not a new field.
+
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 """
 
@@ -165,6 +169,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-header",
         action="store_true",
         help="the first line is data; refer to columns as $1, $2...",
+    )
+
+    modifiers.add_argument(
+        "-k",
+        "--skip-bad-rows",
+        action="store_true",
+        help="keep going past rows with the wrong number of fields, leaving "
+        "them out and reporting how many, instead of stopping at the first",
     )
 
     other = parser.add_argument_group("other")
@@ -282,7 +294,11 @@ def main(argv: list[str] | None = None) -> int:
     writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")
     try:
         with stream(
-            statement, header=not args.no_header, delimiter=delimiter, text=text
+            statement,
+            header=not args.no_header,
+            delimiter=delimiter,
+            text=text,
+            skip_bad_rows=args.skip_bad_rows,
         ) as rows:
             if not args.no_header:
                 writer.writerow(rows.columns)
@@ -291,6 +307,13 @@ def main(argv: list[str] | None = None) -> int:
                 if count % FLUSH_ROWS == 0:
                     sys.stdout.flush()
         sys.stdout.flush()
+        if rows.skipped:
+            noun = "row" if rows.skipped == 1 else "rows"
+            print(
+                f"datapy: skipped {rows.skipped} {noun} with the wrong number "
+                "of fields",
+                file=sys.stderr,
+            )
     except DatapyError as error:
         sys.stdout.flush()
         print(f"datapy: error: {error}", file=sys.stderr)

@@ -38,6 +38,7 @@ With -s. Each takes one value, and they can be in any order.
 | `-d CHAR`, `--delimiter CHAR` | Field delimiter for input and output, e.g. ';' or '\t' (default ',') |
 | `-t COLUMNS`, `--text COLUMNS` | Compare these columns as text even if they look like numbers, e.g. -t zip or -t 'zip, $4' |
 | `-H`, `--no-header` | The first line is data; refer to columns as $1, $2... |
+| `-k`, `--skip-bad-rows` | Keep going past rows with the wrong number of fields, leaving them out and reporting how many, instead of stopping at the first |
 
 ## Other
 
@@ -78,6 +79,10 @@ Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
 text in single quotes:
   datapy -sa people.csv -w "name = 'Ann'"
+
+Every row must have one field per column. A row that does not stops the
+query, because its values can no longer be matched to columns; -k leaves
+such rows out instead. A comma inside a quoted field is not a new field.
 
 exit status: 0 on success, 1 if the query or file is invalid, 2 on a usage error.
 ```

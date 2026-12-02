@@ -73,6 +73,9 @@ Do not reopen these without the maintainer asking.
   nothing. Files and standard input are decoded by the same code, never by
   the locale. Output is UTF-8. Do not add encoding detection that reads
   ahead or scans the file.
+- **A row must have one field per column.** Too few or too many stops the
+  query; `-k` / `skip_bad_rows` skips and counts such rows. Never pad or
+  truncate a row to make it fit.
 - **An empty field is null in every column**, and a column compared with `''`
   is read as `is null`.
 - **Statements are read through the tokenizer in `_statement.py`.** Do not

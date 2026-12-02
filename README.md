@@ -76,6 +76,7 @@ datapy -s COLUMNS FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
 | `-o`, `--order` | sort | `-o name`, `-o 'age desc'` |
 | `-g`, `--group` | one row per distinct value | `-s 'job, count(*)' -g job` |
 | `-l`, `--limit` | at most this many rows | `-l 10` |
+| `-k`, `--skip-bad-rows` | leave out rows with the wrong number of fields | `-sak` |
 
 Each flag is followed by its value, and the flags can come in any order.
 Repeat `-w` to require several conditions.

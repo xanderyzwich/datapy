@@ -110,12 +110,23 @@ class Source:
     rest is read as `rows()` is consumed, which can happen once.
     """
 
-    def __init__(self, path: str, *, header: bool, delimiter: str, text=()):
+    def __init__(
+        self,
+        path: str,
+        *,
+        header: bool,
+        delimiter: str,
+        text=(),
+        skip_bad_rows: bool = False,
+    ):
         if len(delimiter) != 1:
             raise DatapyError(
                 f"delimiter must be a single character, got {delimiter!r}"
             )
         self.path = path
+        #: Rows left out so far because they had the wrong number of fields.
+        self.skipped = 0
+        self._skip_bad_rows = skip_bad_rows
         self.label = "standard input" if path == STDIN else path
         self._handle = None
         self._owned = path != STDIN
@@ -143,7 +154,7 @@ class Source:
                 leading = []
             else:
                 self.columns = [f"${i}" for i in range(1, len(first) + 1)]
-                leading = [self._fit(first)]
+                leading = [first]
             self._check_names()
             self._rest = self._fitted()
             self._sample = leading + list(
@@ -204,20 +215,25 @@ class Source:
             if row:
                 yield row
 
-    def _fit(self, row: list) -> list:
-        width = len(self.columns)
-        if len(row) > width:
-            raise DatapyError(
-                f"{self.label}: line {self._reader.line_num} has {len(row)} fields, "
-                f"expected {width}"
-            )
-        if len(row) < width:
-            row.extend([None] * (width - len(row)))
-        return row
-
     def _fitted(self):
+        """Rows with one field per column.
+
+        Any other row means the file is damaged or a delimiter is not
+        quoted, and its values can no longer be matched to columns: it stops
+        the query, or is counted and left out when bad rows are skipped.
+        """
+        width = len(self.columns)
         for row in self._lines():
-            yield self._fit(row)
+            if len(row) == width:
+                yield row
+            elif self._skip_bad_rows:
+                self.skipped += 1
+            else:
+                fields = "1 field" if len(row) == 1 else f"{len(row)} fields"
+                raise DatapyError(
+                    f"{self.label}: line {self._reader.line_num} has {fields}, "
+                    f"expected {width}"
+                )
 
     def _check_names(self) -> None:
         seen = set()

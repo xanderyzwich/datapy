@@ -16,23 +16,23 @@ internal and may change without notice.
 The command line entry point is `datapy.cli`, which uses only the names
 exported here.
 
-## `datapy.open(path, *, header: bool = True, delimiter: str = ',', text = ()) -> DataFile`
+## `datapy.open(path, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False) -> DataFile`
 
 Open a file for querying. Use it in a `with` block.
 
-Returns a `DataFile`; see that class for what `header`, `delimiter` and
-`text` mean.
+Returns a `DataFile`; see that class for what `header`, `delimiter`,
+`text` and `skip_bad_rows` mean.
 
-## `datapy.query(statement: str, *, header: bool = True, delimiter: str = ',', text = ()) -> Result`
+## `datapy.query(statement: str, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False) -> Result`
 
 Run one select statement against the file named in its `from` clause.
 
 A shortcut for opening the file, running a single query and closing it.
 The whole result is held in memory; use `datapy.stream()` for large
-results. `header`, `delimiter` and `text` mean the same as for
-`datapy.open()`.
+results. `header`, `delimiter`, `text` and `skip_bad_rows` mean the same
+as for `datapy.open()`.
 
-## `datapy.stream(statement: str, *, header: bool = True, delimiter: str = ',', text = ()) -> Stream`
+## `datapy.stream(statement: str, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False) -> Stream`
 
 Run one select statement and return a `Stream` of its rows.
 
@@ -43,9 +43,10 @@ stops reading as soon as you stop iterating. A statement that needs every
 row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
 into a temporary database on disk and then streamed from there.
 
-`header`, `delimiter` and `text` mean the same as for `datapy.open()`.
+`header`, `delimiter`, `text` and `skip_bad_rows` mean the same as for
+`datapy.open()`.
 
-## `datapy.DataFile(path, *, header: bool = True, delimiter: str = ',', text = ())`
+## `datapy.DataFile(path, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False)`
 
 A delimited text file opened for querying.
 
@@ -61,6 +62,9 @@ ones that sort, group or count. The file itself is never modified.
 - `delimiter`: the single character that separates fields.
 - `text`: columns to compare as text even if their values look like numbers,
   given by name or position: `text=["zip", "$4"]`.
+- `skip_bad_rows`: a row must have exactly one field per column. By
+  default any other row raises `DatapyError`; when this is true such rows
+  are left out and counted in `skipped`.
 
 A column is compared as a number when every value in the first 1,000 rows
 is one. Use `text` for a column that only looks numeric at the start.
@@ -70,6 +74,7 @@ Attributes:
 
 - `path`: the path the file was opened with.
 - `columns`: the column names, in order.
+- `skipped`: how many rows were left out by `skip_bad_rows`.
 - `closed`: true once the file has been closed.
 
 ### `DataFile.close()`
@@ -125,6 +130,9 @@ or call `close()`, if you stop before the last row.
 - `streamed`: true when the file is being read as you iterate; false when
   the statement needed the whole file to be loaded first (sorting,
   grouping, counting and the like).
+- `skipped`: with `skip_bad_rows`, how many rows have been left out so
+  far for having the wrong number of fields. Final once the last row has
+  been read.
 
 ### `Stream.close()`
 

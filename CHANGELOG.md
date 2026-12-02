@@ -19,6 +19,10 @@
 - Piped input is decoded the same way as a file. It used to follow the
   locale: non-UTF-8 bytes crashed with a traceback, and a byte-order mark
   made the first column impossible to name. Output is always UTF-8.
+- A row with too few fields stops the query, as one with too many already
+  did. It used to be filled out with empty values, which hid a broken line.
+  `-k` / `--skip-bad-rows` (`skip_bad_rows=True` in Python) leaves out rows
+  with the wrong number of fields and reports how many.
 
 - `is distinct from` and a comment containing the word `from` are no longer
   mistaken for a second file. Comments in a statement are now ignored.

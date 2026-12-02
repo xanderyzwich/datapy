@@ -68,13 +68,21 @@ class Stream:
     - `streamed`: true when the file is being read as you iterate; false when
       the statement needed the whole file to be loaded first (sorting,
       grouping, counting and the like).
+    - `skipped`: with `skip_bad_rows`, how many rows have been left out so
+      far for having the wrong number of fields. Final once the last row has
+      been read.
     """
 
-    def __init__(self, columns: list[str], rows, close, *, streamed: bool):
+    def __init__(self, columns: list[str], rows, close, source, *, streamed: bool):
         self.columns = columns
         self.streamed = streamed
+        self._source = source
         self._rows = rows
         self._close = close
+
+    @property
+    def skipped(self) -> int:
+        return self._source.skipped
 
     def __iter__(self) -> Stream:
         return self
@@ -222,6 +230,9 @@ class DataFile:
     - `delimiter`: the single character that separates fields.
     - `text`: columns to compare as text even if their values look like numbers,
       given by name or position: `text=["zip", "$4"]`.
+    - `skip_bad_rows`: a row must have exactly one field per column. By
+      default any other row raises `DatapyError`; when this is true such rows
+      are left out and counted in `skipped`.
 
     A column is compared as a number when every value in the first 1,000 rows
     is one. Use `text` for a column that only looks numeric at the start.
@@ -231,11 +242,26 @@ class DataFile:
 
     - `path`: the path the file was opened with.
     - `columns`: the column names, in order.
+    - `skipped`: how many rows were left out by `skip_bad_rows`.
     - `closed`: true once the file has been closed.
     """
 
-    def __init__(self, path, *, header: bool = True, delimiter: str = ",", text=()):
-        source = Source(os.fspath(path), header=header, delimiter=delimiter, text=text)
+    def __init__(
+        self,
+        path,
+        *,
+        header: bool = True,
+        delimiter: str = ",",
+        text=(),
+        skip_bad_rows: bool = False,
+    ):
+        source = Source(
+            os.fspath(path),
+            header=header,
+            delimiter=delimiter,
+            text=text,
+            skip_bad_rows=skip_bad_rows,
+        )
         self._load(source)
 
     @classmethod
@@ -247,6 +273,7 @@ class DataFile:
     def _load(self, source: Source, layout: dict[str, str] | None = None) -> None:
         self.path = source.path
         self.columns = source.columns
+        self._source = source
         self._numeric = source.numeric
         # The statements are not known yet, so every numeric column is kept
         # both as a number and as it is in the file.
@@ -271,6 +298,10 @@ class DataFile:
 
     def __repr__(self) -> str:
         return f"DataFile({self.path!r})"
+
+    @property
+    def skipped(self) -> int:
+        return self._source.skipped
 
     @property
     def closed(self) -> bool:
@@ -321,7 +352,9 @@ class DataFile:
 
     def _run(self, sql: str, close=None) -> Stream:
         cursor = self._table.execute(sql)
-        return Stream(_names(cursor), _fetch(cursor), close, streamed=False)
+        return Stream(
+            _names(cursor), _fetch(cursor), close, self._source, streamed=False
+        )
 
     def _is_named(self, name: str) -> bool:
         file_name = os.path.basename(self.path)
@@ -364,7 +397,12 @@ def _batches(table: _Table, source: Source, sql: str, limit):
 
 
 def stream(
-    statement: str, *, header: bool = True, delimiter: str = ",", text=()
+    statement: str,
+    *,
+    header: bool = True,
+    delimiter: str = ",",
+    text=(),
+    skip_bad_rows: bool = False,
 ) -> Stream:
     """Run one select statement and return a `Stream` of its rows.
 
@@ -375,7 +413,8 @@ def stream(
     row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
     into a temporary database on disk and then streamed from there.
 
-    `header`, `delimiter` and `text` mean the same as for `datapy.open()`.
+    `header`, `delimiter`, `text` and `skip_bad_rows` mean the same as for
+    `datapy.open()`.
     """
     statement = clean(statement)
     files = find_files(statement)
@@ -383,7 +422,13 @@ def stream(
         raise DatapyError(
             "only one file can be queried at a time, found: " + ", ".join(sorted(files))
         )
-    source = Source(files.pop(), header=header, delimiter=delimiter, text=text)
+    source = Source(
+        files.pop(),
+        header=header,
+        delimiter=delimiter,
+        text=text,
+        skip_bad_rows=skip_bad_rows,
+    )
     table = None
     try:
         sql, layout = rewrite(statement, source.path, source.columns, source.numeric)
@@ -402,7 +447,7 @@ def stream(
                     source.close()
 
                 rows = _batches(table, source, row_sql, limit)
-                return Stream(_names(cursor), rows, close, streamed=True)
+                return Stream(_names(cursor), rows, close, source, streamed=True)
             table.close()
             table = None
         data = DataFile._from_source(source, layout)
@@ -419,14 +464,25 @@ def stream(
 
 
 def query(
-    statement: str, *, header: bool = True, delimiter: str = ",", text=()
+    statement: str,
+    *,
+    header: bool = True,
+    delimiter: str = ",",
+    text=(),
+    skip_bad_rows: bool = False,
 ) -> Result:
     """Run one select statement against the file named in its `from` clause.
 
     A shortcut for opening the file, running a single query and closing it.
     The whole result is held in memory; use `datapy.stream()` for large
-    results. `header`, `delimiter` and `text` mean the same as for
-    `datapy.open()`.
+    results. `header`, `delimiter`, `text` and `skip_bad_rows` mean the same
+    as for `datapy.open()`.
     """
-    with stream(statement, header=header, delimiter=delimiter, text=text) as rows:
+    with stream(
+        statement,
+        header=header,
+        delimiter=delimiter,
+        text=text,
+        skip_bad_rows=skip_bad_rows,
+    ) as rows:
         return Result(rows.columns, list(rows))
