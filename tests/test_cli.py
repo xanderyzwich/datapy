@@ -1,8 +1,10 @@
+import errno
 import io
 import os
 import pathlib
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -292,3 +294,96 @@ def test_piped_bytes_are_read_like_a_file(locale):
 def test_line_breaks_inside_a_piped_field_are_kept():
     data = b'a,b\r\n"one\r\ntwo",1\r\n'
     assert piped(data, "-sa") == b'a,b\n"one\r\ntwo",1\n'
+
+
+def start(*arguments, **streams):
+    """Start the real command without waiting for it."""
+    return subprocess.Popen(
+        [sys.executable, "-m", "datapy", *arguments],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=pathlib.Path(__file__).resolve().parent.parent,
+        **streams,
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments, last_line",
+    [
+        (["-sa"], "5,5"),  # written as the file is read
+        (["-sa", "-o", "n desc"], "5,5"),  # written from the temporary database
+        (["-sa", "-w", "n < 3000"], "1,2,3"),  # stops before the bad last row
+    ],
+)
+def test_a_reader_that_stops_early_ends_the_command_quietly(
+    tmp_path, arguments, last_line
+):
+    path = tmp_path / "big.csv"
+    lines = ["n,text"] + [f"{n},{'x' * 50}" for n in range(200_000)] + [last_line]
+    path.write_text("\n".join(lines) + "\n")
+    command = start(*arguments[:1], str(path), *arguments[1:])
+    assert command.stdout.readline() == b"n,text\n"
+    command.stdout.close()  # what `| head -1` does
+    assert command.wait(timeout=60) == 0
+    assert command.stderr.read() == b""
+    command.stderr.close()
+
+
+class ClosedPipe(io.StringIO):
+    """Standard output whose reader has gone: nothing more can be flushed."""
+
+    def flush(self):
+        raise BrokenPipeError
+
+
+def test_an_error_found_after_the_reader_left_is_not_reported(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,2\n3,4,5\n")
+    with monkeypatch.context() as patched:
+        patched.setattr("sys.stdout", ClosedPipe())
+        assert main(["-sa", str(path)]) == 0
+        assert main(["-sa", str(path), "-k"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_what_counts_as_a_closed_pipe():
+    from datapy.cli import _reader_went_away
+
+    invalid = OSError(errno.EINVAL, "Invalid argument")
+    assert _reader_went_away(BrokenPipeError(), windows=False)
+    assert _reader_went_away(invalid, windows=True)
+    assert not _reader_went_away(invalid, windows=False)
+    assert not _reader_went_away(OSError(errno.ENOSPC, "disk full"), windows=True)
+
+
+def test_other_output_errors_are_not_hidden(tmp_path, monkeypatch):
+    class FullDisk(io.StringIO):
+        def flush(self):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    path = tmp_path / "t.csv"
+    path.write_text("a\n1\n")
+    monkeypatch.setattr("sys.stdout", FullDisk())
+    with pytest.raises(OSError, match="No space left"):
+        main(["-sa", str(path)])
+
+
+def test_rows_are_written_before_the_input_ends():
+    command = start("-sa", "-w", "n >= 0", stdin=subprocess.PIPE)
+    command.stdin.write(b"n\n" + b"".join(b"%d\n" % n for n in range(20_000)))
+    command.stdin.flush()  # more could follow: the pipe is still open
+    first = []
+    reader = threading.Thread(target=lambda: first.append(command.stdout.readline()))
+    reader.start()
+    reader.join(timeout=30)
+    arrived = list(first)
+    command.stdin.close()
+    reader.join()
+    rest = command.stdout.read()  # let it finish writing
+    assert command.wait(timeout=60) == 0
+    command.stdout.close()
+    command.stderr.close()
+    assert arrived == [b"n\n"]
+    assert rest.count(b"\n") == 20_000

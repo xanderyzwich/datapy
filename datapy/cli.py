@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import os
 import re
 import sys
@@ -293,6 +294,31 @@ def main(argv: list[str] | None = None) -> int:
     args.query += literal
 
     statement = build_statement(parser, args)
+    try:
+        return _write(statement, args)
+    except OSError as error:
+        if not _reader_went_away(error):
+            raise
+        # `datapy ... | head`: the reader has all it wants. Stop reading the
+        # file and exit quietly, as other tools do. Python would otherwise
+        # complain again when it flushes standard output on the way out.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass  # standard output is not a real file
+        return 0
+
+
+def _reader_went_away(error: OSError, windows: bool = os.name == "nt") -> bool:
+    """Whether an error means whatever was reading our output has closed it."""
+    if isinstance(error, BrokenPipeError):
+        return True
+    # Windows reports a closed pipe as an invalid argument.
+    return windows and error.errno == errno.EINVAL
+
+
+def _write(statement: str, args: argparse.Namespace) -> int:
+    """Run the statement and write its rows to standard output as csv."""
     if hasattr(sys.stdout, "reconfigure"):
         # Input is read as UTF-8 whatever the locale, so output is written
         # the same way: what was read can always be written back.
@@ -326,8 +352,4 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         print(f"datapy: error: {error}", file=sys.stderr)
         return 1
-    except BrokenPipeError:
-        # The reader went away (e.g. `datapy ... | head`): stop reading the
-        # file and exit quietly.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0

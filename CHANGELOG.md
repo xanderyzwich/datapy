@@ -7,6 +7,8 @@
 - `datapy -s people.csv`, with the columns forgotten, now says so. When run
   from a script it used to wait for piped input or report that standard
   input was empty.
+- `datapy ... | head` ends quietly in every case. If the file had a problem
+  further on, closing the pipe early could end in a traceback.
 
 ## 0.2.1
 
