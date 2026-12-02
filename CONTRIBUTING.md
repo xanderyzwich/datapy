@@ -8,9 +8,9 @@ python -m venv .venv
 pip install -e '.[dev]'
 ```
 
-The `dev` extra installs pytest, black and build. Datapy itself has no runtime
-dependencies, and that should stay true: anything a change needs at run time
-has to come from the Python standard library.
+The `dev` extra installs pytest, pytest-cov, black and build. Datapy itself
+has no runtime dependencies, and that should stay true: anything a change
+needs at run time has to come from the Python standard library.
 
 ## Before you commit
 
@@ -18,12 +18,17 @@ has to come from the Python standard library.
 black .                    # format
 python tools/gendocs.py    # rebuild the generated docs
 pytest                     # tests, formatting check and docs checks
+pytest --cov               # the same, and which lines no test runs
 ```
 
 `pytest` fails if any file is not black-formatted, if a generated doc is out of
 date, or if an example in the hand-written docs no longer produces the output
 shown. To have black run on every commit, `pip install pre-commit` and run
 `pre-commit install`.
+
+`pytest --cov` fails when less of the code is run by the tests than the
+`fail_under` figure in `pyproject.toml`. The checks on a pull request run it
+this way, so new code needs tests that reach it.
 
 AI coding agents should read [AGENTS.md](AGENTS.md) first: it lists the
 decisions that are settled and the process to follow.

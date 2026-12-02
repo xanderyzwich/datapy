@@ -34,7 +34,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e '.[dev]'
-      - run: pytest
+      # Fails below the coverage set in pyproject.toml.
+      - run: pytest --cov
 
   package:
     name: Build and test the package

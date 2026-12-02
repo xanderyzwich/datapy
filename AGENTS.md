@@ -135,6 +135,9 @@ Do not reopen these without the maintainer asking.
 
 ### Tests
 
+- Coverage is enforced: `pytest --cov` must stay at or above `fail_under` in
+  `pyproject.toml`. Add tests rather than lowering the figure, and check
+  that a new test really reaches the code it is named for.
 - A behaviour change comes with a test. A new command line form needs both a
   test that it works and a test for the usage error when it is misused.
 - A statement shape that affects streaming goes in the lists in
