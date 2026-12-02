@@ -107,23 +107,66 @@ def find_files(statement: str) -> set[str]:
     return files
 
 
+# What can come straight before a column that starts a comparison.
+_BEFORE_A_CONDITION = frozenset(["where", "and", "or", "not", "when", "having", "on"])
+_BLANK_TESTS = {
+    "=": "is null",
+    "==": "is null",
+    "!=": "is not null",
+    "<>": "is not null",
+}
+
+
+def _blank_test(tokens: list[Token], index: int) -> str | None:
+    """`is null` or `is not null` when tokens[index:] compare a column with ''.
+
+    An empty field is read as null, and null never equals anything, so
+    `job = ''` would match nothing. It is read as `job is null` instead.
+    """
+    if index < 1 or index + 1 >= len(tokens):
+        return None
+    column, operator, value = tokens[index - 1], tokens[index], tokens[index + 1]
+    if operator.text not in _BLANK_TESTS or value.text != "''":
+        return None
+    if column.kind not in ("word", "name", "position"):
+        return None
+    before = tokens[index - 2] if index >= 2 else None
+    if before is not None and not (
+        before.word in _BEFORE_A_CONDITION or before.text in ("(", ",", ".")
+    ):
+        return None
+    return _BLANK_TESTS[operator.text]
+
+
 def rewrite(statement: str, table: str, columns: list[str]) -> str:
     """Point every from clause at the loaded table and turn $N into column names."""
-    parts = []
-    for token in tokenize(statement):
-        if token.kind == "file":
-            parts.append(quote(table))
+    tokens = _significant(tokenize(statement))
+    replaced = {}  # token start -> new text
+    for index, token in enumerate(tokens):
+        blank_test = _blank_test(tokens, index)
+        if blank_test:
+            replaced[token.start] = blank_test
+            replaced[tokens[index + 1].start] = ""  # the '' it was compared with
+        elif token.kind == "file":
+            replaced[token.start] = quote(table)
         elif token.kind == "position":
             position = int(token.text[1:])
             if not 1 <= position <= len(columns):
                 raise DatapyError(
                     f"${position} is out of range: {table} has {len(columns)} column(s)"
                 )
-            parts.append(quote(columns[position - 1]))
-        elif token.kind == "comment":
+            replaced[token.start] = quote(columns[position - 1])
+    return _apply(statement, replaced)
+
+
+def _apply(statement: str, replaced: dict[int, str]) -> str:
+    """Rebuild a statement with some tokens replaced and its comments dropped."""
+    parts = []
+    for token in tokenize(statement):
+        if token.kind == "comment":
             parts.append(" ")
         else:
-            parts.append(token.text)
+            parts.append(replaced.get(token.start, token.text))
     return "".join(parts).strip()
 
 

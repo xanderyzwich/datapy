@@ -87,6 +87,26 @@ def test_missing_and_empty_fields(tmp_path):
     ]
 
 
+def test_an_empty_field_is_null_in_every_column(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("name,job,age\nAnn,,\nBob\nCy,dev,30\n")
+
+    def names(condition):
+        return [row["name"] for row in query(f"select * from {path} where {condition}")]
+
+    assert query(f"select job, age from {path}").rows[0][:] == (None, None)
+    for column in ("job", "age", "$2", '"job"'):
+        assert names(f"{column} is null") == ["Ann", "Bob"]
+        # Null never equals anything, so = '' is read as "is null".
+        assert names(f"{column} = ''") == ["Ann", "Bob"]
+        assert names(f"{column} != ''") == ["Cy"]
+        assert names(f"name <> '' and ({column} <> '')") == ["Cy"]
+    # Only a column compared with '' is changed, not a value worked out from one.
+    assert names("replace(name, 'Ann', '') = ''") == ["Ann"]
+    assert names("name = 'Ann' or job = 'dev'") == ["Ann", "Cy"]
+    assert len(query(f"select * from {path} t where t.job = ''")) == 2
+
+
 @pytest.mark.parametrize(
     "statement, message",
     [

@@ -6,6 +6,9 @@
 
 - `is distinct from` and a comment containing the word `from` are no longer
   mistaken for a second file. Comments in a statement are now ignored.
+- An empty field is `null` in every column. Before, it was `null` in a numeric
+  column and an empty string in a text column, so neither `is null` nor
+  `= ''` found every blank. A column compared with `''` now means `is null`.
 
 ## 0.2.0
 

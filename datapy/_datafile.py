@@ -110,9 +110,11 @@ class _Table:
             f"{quote(name)} {kind}" for name, kind in zip(source.columns, source.types)
         )
         self.conn.execute(f"create table {self.name} ({definitions})")
-        # Numeric columns: SQLite converts the text itself; blank becomes null.
+        # An empty field is null in every column. Numeric columns: SQLite
+        # converts the text itself, and a field of only spaces is empty too.
         values = ", ".join(
-            "?" if kind == "TEXT" else "nullif(trim(?), '')" for kind in source.types
+            "nullif(?, '')" if kind == "TEXT" else "nullif(trim(?), '')"
+            for kind in source.types
         )
         self._insert = f"insert into {self.name} values ({values})"
         self.conn.commit()

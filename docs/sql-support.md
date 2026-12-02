@@ -106,8 +106,15 @@ If a column only looks numeric in its first 1,000 rows, keep it as text with
 
 ```
 
-An empty field in a numeric column is `null`. A row with fewer fields than the
-header has `null` for the missing ones; a row with more fields is an error.
+## Empty fields
+
+A csv file has no way to write "no value", so an empty field is read as
+`null` in every column, and so is a field missing from the end of a row. Find
+them with `is null`. Because `null` never equals anything, a column compared
+with `''` is read the same way: `job = ''` means `job is null`, and
+`job != ''` means `job is not null`.
+
+A row with more fields than the header is an error.
 
 ## Naming the file
 
