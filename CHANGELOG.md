@@ -7,6 +7,10 @@
 - `datapy.schema_of()` describes a file's columns and their types as a
   `datapy.Schema`, which can be saved as JSON, edited, and loaded again
   with `Schema.load()`.
+- `schema=` on `datapy.open()`, `datapy.query()` and `datapy.stream()`
+  reads a file with the schema's column types instead of guessing them from
+  its first 1,000 rows, and with its delimiter and header. The file's
+  columns must match the schema's, in any order.
 
 ### Changed
 

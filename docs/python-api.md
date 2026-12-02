@@ -16,23 +16,23 @@ internal and may change without notice.
 The command line entry point is `datapy.cli`, which uses only the names
 exported here.
 
-## `datapy.open(path, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False) -> DataFile`
+## `datapy.open(path, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None) -> DataFile`
 
 Open a file for querying. Use it in a `with` block.
 
 Returns a `DataFile`; see that class for what `header`, `delimiter`,
-`text` and `skip_bad_rows` mean.
+`text`, `skip_bad_rows` and `schema` mean.
 
-## `datapy.query(statement: str, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False) -> Result`
+## `datapy.query(statement: str, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None) -> Result`
 
 Run one select statement against the file named in its `from` clause.
 
 A shortcut for opening the file, running a single query and closing it.
 The whole result is held in memory; use `datapy.stream()` for large
-results. `header`, `delimiter`, `text` and `skip_bad_rows` mean the same
-as for `datapy.open()`.
+results. `header`, `delimiter`, `text`, `skip_bad_rows` and `schema` mean
+the same as for `datapy.open()`.
 
-## `datapy.stream(statement: str, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False) -> Stream`
+## `datapy.stream(statement: str, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None) -> Stream`
 
 Run one select statement and return a `Stream` of its rows.
 
@@ -43,10 +43,10 @@ stops reading as soon as you stop iterating. A statement that needs every
 row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
 into a temporary database on disk and then streamed from there.
 
-`header`, `delimiter`, `text` and `skip_bad_rows` mean the same as for
-`datapy.open()`.
+`header`, `delimiter`, `text`, `skip_bad_rows` and `schema` mean the same
+as for `datapy.open()`.
 
-## `datapy.DataFile(path, *, header: bool = True, delimiter: str = ',', text = (), skip_bad_rows: bool = False)`
+## `datapy.DataFile(path, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None)`
 
 A delimited text file opened for querying.
 
@@ -59,16 +59,22 @@ ones that sort, group or count. The file itself is never modified.
 - `header`: when true (the default) the first line holds the column
   names. When false the first line is data and columns are only available
   by position, as `$1`, `$2`...
-- `delimiter`: the single character that separates fields.
+- `delimiter`: the single character that separates fields; `","` by
+  default.
 - `text`: columns to compare as text even if their values look like numbers,
   given by name or position: `text=["zip", "$4"]`.
 - `skip_bad_rows`: a row must have exactly one field per column. By
   default any other row raises `DatapyError`; when this is true such rows
   are left out and counted in `skipped`.
+- `schema`: a `Schema`, a dict shaped like one, or the file name of a
+  saved one. The file is read with its column types instead of guessing
+  them, and with its delimiter and header unless `delimiter` or `header`
+  is given. The file's columns must be the schema's, in any order.
 
-A column is compared as a number when every value in the first 1,000 rows
-is one. Use `text` for a column that only looks numeric at the start.
-Either way, its values are returned as they are written in the file.
+Without a schema, a column is compared as a number when every value in
+the first 1,000 rows is one. Use `text` for a column that only looks
+numeric at the start. Either way, its values are returned as they are
+written in the file.
 
 Attributes:
 

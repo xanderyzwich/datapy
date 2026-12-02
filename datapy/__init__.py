@@ -29,15 +29,16 @@ del _public
 def open(
     path,
     *,
-    header: bool = True,
-    delimiter: str = ",",
+    header: bool | None = None,
+    delimiter: str | None = None,
     text=(),
     skip_bad_rows: bool = False,
+    schema=None,
 ) -> DataFile:
     """Open a file for querying. Use it in a `with` block.
 
     Returns a `DataFile`; see that class for what `header`, `delimiter`,
-    `text` and `skip_bad_rows` mean.
+    `text`, `skip_bad_rows` and `schema` mean.
     """
     return DataFile(
         path,
@@ -45,6 +46,7 @@ def open(
         delimiter=delimiter,
         text=text,
         skip_bad_rows=skip_bad_rows,
+        schema=schema,
     )
 
 

@@ -201,3 +201,16 @@ def schema_of(path, *, header: bool = True, delimiter: str = ",", text=()) -> Sc
         )
     finally:
         source.close()
+
+
+def as_schema(value) -> Schema | None:
+    """Accept a schema as a `Schema`, a dict, or the path of a saved one."""
+    if value is None or isinstance(value, Schema):
+        return value
+    if isinstance(value, dict):
+        return Schema.from_dict(value)
+    if isinstance(value, (str, os.PathLike)):
+        return Schema.load(value)
+    raise DatapyError(
+        f"schema must be a Schema, a dict or a file name, got {type(value).__name__}"
+    )

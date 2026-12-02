@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from datapy._errors import DatapyError
 from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers, is_number
+from datapy._schema import as_schema
 from datapy._statement import (
     ROW_FUNCTIONS,
     clean,
@@ -255,6 +256,25 @@ def _fetch(cursor: sqlite3.Cursor):
         raise DatapyError(_explain(error)) from error
 
 
+def _open_source(
+    path: str, *, header, delimiter, text, skip_bad_rows, schema
+) -> Source:
+    """Open a file, with options given here taking precedence over a schema's."""
+    schema = as_schema(schema)
+    if header is None:
+        header = schema.header if schema else True
+    if delimiter is None:
+        delimiter = schema.delimiter if schema else ","
+    return Source(
+        path,
+        header=header,
+        delimiter=delimiter,
+        text=text,
+        skip_bad_rows=skip_bad_rows,
+        declared=schema.columns if schema else None,
+    )
+
+
 class DataFile:
     """A delimited text file opened for querying.
 
@@ -267,16 +287,22 @@ class DataFile:
     - `header`: when true (the default) the first line holds the column
       names. When false the first line is data and columns are only available
       by position, as `$1`, `$2`...
-    - `delimiter`: the single character that separates fields.
+    - `delimiter`: the single character that separates fields; `","` by
+      default.
     - `text`: columns to compare as text even if their values look like numbers,
       given by name or position: `text=["zip", "$4"]`.
     - `skip_bad_rows`: a row must have exactly one field per column. By
       default any other row raises `DatapyError`; when this is true such rows
       are left out and counted in `skipped`.
+    - `schema`: a `Schema`, a dict shaped like one, or the file name of a
+      saved one. The file is read with its column types instead of guessing
+      them, and with its delimiter and header unless `delimiter` or `header`
+      is given. The file's columns must be the schema's, in any order.
 
-    A column is compared as a number when every value in the first 1,000 rows
-    is one. Use `text` for a column that only looks numeric at the start.
-    Either way, its values are returned as they are written in the file.
+    Without a schema, a column is compared as a number when every value in
+    the first 1,000 rows is one. Use `text` for a column that only looks
+    numeric at the start. Either way, its values are returned as they are
+    written in the file.
 
     Attributes:
 
@@ -293,17 +319,19 @@ class DataFile:
         self,
         path,
         *,
-        header: bool = True,
-        delimiter: str = ",",
+        header: bool | None = None,
+        delimiter: str | None = None,
         text=(),
         skip_bad_rows: bool = False,
+        schema=None,
     ):
-        source = Source(
+        source = _open_source(
             os.fspath(path),
             header=header,
             delimiter=delimiter,
             text=text,
             skip_bad_rows=skip_bad_rows,
+            schema=schema,
         )
         self._load(source)
 
@@ -453,10 +481,11 @@ def _batches(table: _Table, source: Source, sql: str, limit):
 def stream(
     statement: str,
     *,
-    header: bool = True,
-    delimiter: str = ",",
+    header: bool | None = None,
+    delimiter: str | None = None,
     text=(),
     skip_bad_rows: bool = False,
+    schema=None,
 ) -> Stream:
     """Run one select statement and return a `Stream` of its rows.
 
@@ -467,8 +496,8 @@ def stream(
     row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
     into a temporary database on disk and then streamed from there.
 
-    `header`, `delimiter`, `text` and `skip_bad_rows` mean the same as for
-    `datapy.open()`.
+    `header`, `delimiter`, `text`, `skip_bad_rows` and `schema` mean the same
+    as for `datapy.open()`.
     """
     statement = clean(statement)
     files = find_files(statement)
@@ -476,12 +505,13 @@ def stream(
         raise DatapyError(
             "only one file can be queried at a time, found: " + ", ".join(sorted(files))
         )
-    source = Source(
+    source = _open_source(
         files.pop(),
         header=header,
         delimiter=delimiter,
         text=text,
         skip_bad_rows=skip_bad_rows,
+        schema=schema,
     )
     table = None
     try:
@@ -520,17 +550,18 @@ def stream(
 def query(
     statement: str,
     *,
-    header: bool = True,
-    delimiter: str = ",",
+    header: bool | None = None,
+    delimiter: str | None = None,
     text=(),
     skip_bad_rows: bool = False,
+    schema=None,
 ) -> Result:
     """Run one select statement against the file named in its `from` clause.
 
     A shortcut for opening the file, running a single query and closing it.
     The whole result is held in memory; use `datapy.stream()` for large
-    results. `header`, `delimiter`, `text` and `skip_bad_rows` mean the same
-    as for `datapy.open()`.
+    results. `header`, `delimiter`, `text`, `skip_bad_rows` and `schema` mean
+    the same as for `datapy.open()`.
     """
     with stream(
         statement,
@@ -538,5 +569,6 @@ def query(
         delimiter=delimiter,
         text=text,
         skip_bad_rows=skip_bad_rows,
+        schema=schema,
     ) as rows:
         return Result(rows.columns, list(rows), rows.unfit)

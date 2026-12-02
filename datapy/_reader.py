@@ -127,6 +127,19 @@ def compare_numbers(left: str, right: str) -> int:
     return (a > b) - (a < b)
 
 
+def _declared_type(declared: dict[str, str], name: str, sampled: str) -> str:
+    """The storage type for a column a schema declares.
+
+    The schema decides what the column is. The sample only decides whether a
+    column of whole numbers needs the exact comparison for numbers too large
+    for SQLite's integer.
+    """
+    kind = {key.lower(): value for key, value in declared.items()}[name.lower()]
+    if kind == "integer":
+        return BIG if sampled == BIG else "INTEGER"
+    return "REAL" if kind == "decimal" else "TEXT"
+
+
 class Source:
     """An open data file: its column names, column types and a stream of rows.
 
@@ -142,6 +155,7 @@ class Source:
         delimiter: str,
         text=(),
         skip_bad_rows: bool = False,
+        declared: dict[str, str] | None = None,
     ):
         if len(delimiter) != 1:
             raise DatapyError(
@@ -183,20 +197,23 @@ class Source:
             else:
                 self.columns = [f"${i}" for i in range(1, len(first) + 1)]
                 leading = [first]
+            if declared is not None:
+                self._match(declared, header)
             self._check_names()
             self._rest = self._fitted()
             self._sample = leading + list(
                 itertools.islice(self._rest, SAMPLE_ROWS - len(leading))
             )
             forced = self._positions(text)
-            self.types = [
-                (
-                    "TEXT"
-                    if i in forced
-                    else column_type([row[i] for row in self._sample])
-                )
-                for i in range(len(self.columns))
-            ]
+            self.types = []
+            for i, name in enumerate(self.columns):
+                sampled = column_type([row[i] for row in self._sample])
+                if i in forced:
+                    self.types.append("TEXT")
+                elif declared is None:
+                    self.types.append(sampled)
+                else:
+                    self.types.append(_declared_type(declared, name, sampled))
         except BaseException:
             self.close()
             raise
@@ -258,6 +275,32 @@ class Source:
                     f"{self.label}: line {self._reader.line_num} has {fields}, "
                     f"expected {width}"
                 )
+
+    def _match(self, declared: dict[str, str], header: bool) -> None:
+        """Check the file against a schema's columns, or name them from it."""
+        if not header:
+            if len(self.columns) != len(declared):
+                raise DatapyError(
+                    f"{self.label} has {len(self.columns)} fields to a line, "
+                    f"but the schema has {len(declared)} columns"
+                )
+            self.columns = list(declared)
+            return
+        in_file = {name.lower() for name in self.columns}
+        in_schema = {name.lower() for name in declared}
+        problems = [
+            f"it has no column {name!r}"
+            for name in declared
+            if name.lower() not in in_file
+        ] + [
+            f"column {name!r} is not in the schema"
+            for name in self.columns
+            if name.lower() not in in_schema
+        ]
+        if problems:
+            raise DatapyError(
+                f"{self.label} does not match the schema: " + "; ".join(problems)
+            )
 
     def _check_names(self) -> None:
         seen = set()

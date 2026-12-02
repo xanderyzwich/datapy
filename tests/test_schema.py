@@ -144,3 +144,115 @@ def test_mistakes_in_a_saved_schema(tmp_path):
         Schema(["abc"])
     with pytest.raises(DatapyError, match="cannot write"):
         Schema({"a": "text"}).save(tmp_path / "missing" / "dir.json")
+
+
+def rows(result):
+    return [tuple(row) for row in result]
+
+
+READ_AS = {"id": "integer", "customer": "text", "amount": "decimal", "zip": "integer"}
+
+
+@pytest.mark.parametrize("given_as", ["schema", "dict", "file"])
+@pytest.mark.parametrize("opened", [False, True], ids=["query", "open"])
+def test_a_schema_decides_the_types(orders, given_as, opened):
+    schema = Schema({**READ_AS, "big_id": "text"})
+    given = {
+        "schema": schema,
+        "dict": schema.to_dict(),
+        "file": "orders.json",
+    }[given_as]
+    schema.save("orders.json", force=True)
+    # zip is declared a number, so 01234 compares as 1234; big_id is text,
+    # so it compares character by character.
+    statement = "select id, zip from orders.csv where zip < 5000 and big_id < '2'"
+    if opened:
+        with datapy.open(orders, schema=given) as data:
+            result = data.query(statement)
+    else:
+        result = datapy.query(statement, schema=given)
+    assert rows(result) == [("1", "01234")]
+
+
+def test_a_declared_number_is_not_guessed_from_the_first_rows(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("n\nN/A\n12\n3\n")
+    plain = datapy.query(f"select n from {path} where n > 4")
+    # Guessed as text, so compared character by character: "12" < "4".
+    assert rows(plain) == [("N/A",)]
+    declared = datapy.query(
+        f"select n from {path} where n > 4",
+        schema={"columns": [{"name": "n", "type": "integer"}]},
+    )
+    assert rows(declared) == [("12",)]
+    assert declared.unfit == {"n": 1}
+
+
+def test_a_declared_integer_too_large_for_sqlite_is_still_exact(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("id\n12345678901234567891\n12345678901234567890\n")
+    result = datapy.query(
+        f"select id from {path} order by id",
+        schema={"columns": [{"name": "id", "type": "integer"}]},
+    )
+    assert rows(result) == [("12345678901234567890",), ("12345678901234567891",)]
+
+
+def test_columns_are_matched_by_name_in_any_order(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("B,a\nx,2\n")
+    schema = Schema({"a": "integer", "b": "text"})
+    result = datapy.query(f"select * from {path} where a > 1", schema=schema)
+    assert result.columns == ["B", "a"]
+    assert rows(result) == [("x", "2")]
+
+
+def test_a_file_that_does_not_match_the_schema(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a,c\n1,2\n")
+    with pytest.raises(
+        DatapyError,
+        match="does not match the schema: it has no column 'b'; "
+        "column 'c' is not in the schema",
+    ):
+        datapy.query(f"select * from {path}", schema=Schema({"a": "text", "b": "text"}))
+
+
+def test_a_schema_names_the_columns_of_a_file_without_a_header(tmp_path):
+    path = tmp_path / "t.txt"
+    path.write_text("Ann;49\nBob;7\n")
+    schema = Schema({"name": "text", "age": "integer"}, delimiter=";", header=False)
+    result = datapy.query(f"select name, $2 from {path} where age < 10", schema=schema)
+    assert result.columns == ["name", "age"]
+    assert rows(result) == [("Bob", "7")]
+    with pytest.raises(
+        DatapyError, match="has 2 fields to a line, but the schema has 1"
+    ):
+        datapy.query(
+            f"select * from {path}",
+            schema=Schema({"a": "text"}, delimiter=";", header=False),
+        )
+
+
+def test_options_given_directly_win_over_the_schema(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,2\n")
+    schema = Schema({"a": "integer", "b": "integer"}, delimiter=";")
+    assert rows(
+        datapy.query(f"select a from {path}", schema=schema, delimiter=",")
+    ) == [("1",)]
+    with pytest.raises(DatapyError, match="does not match the schema"):
+        datapy.query(f"select a from {path}", schema=schema)  # read with ";"
+    texts = datapy.query(
+        f"select a from {path} where a = '1'", schema=schema, delimiter=",", text=["a"]
+    )
+    assert rows(texts) == [("1",)]
+
+
+def test_a_schema_of_the_wrong_kind(orders):
+    with pytest.raises(
+        DatapyError, match="schema must be a Schema, a dict or a file name"
+    ):
+        datapy.query("select * from orders.csv", schema=42)
+    with pytest.raises(DatapyError, match="cannot read schema nope.json"):
+        datapy.open(orders, schema="nope.json")
