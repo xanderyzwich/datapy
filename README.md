@@ -149,6 +149,26 @@ with datapy.stream("select name from people.csv where age > 40") as rows:
         print(row["name"])
 ```
 
+### Saving a file's schema
+
+For a file you will come back to, or a file that arrives every month in the
+same shape, save its columns and their types once, edit them if needed, and
+reuse them instead of letting datapy guess from the first 1,000 rows:
+
+```sh
+datapy --schema-of orders-2026-11.csv orders.json
+datapy -sa orders-2026-12.csv --schema orders.json -w 'amount > 990'
+```
+
+In Python a schema also gives typed values: `int` and `decimal.Decimal`
+instead of strings.
+
+```python
+with datapy.open("orders-2026-12.csv", schema="orders.json") as orders:
+    for row in orders.query("select id, amount from orders where amount > 990"):
+        print(row["id"] + 1, row["amount"])    # 1201 Decimal('1024.50')
+```
+
 Problems with a file or a statement raise `datapy.DatapyError`. The
 [Python API reference](https://coreydmccarty.dev/datapy/python-api/) has the details.
 
@@ -158,8 +178,9 @@ One `select` statement against one file. The statement is run by SQLite, so
 `where`, `order by`, `group by`, `limit` and SQLite's built-in functions all
 work. A column is compared as a number when every value in it is one, so
 `age > 40` compares numbers rather than text. That is decided from the first
-1,000 rows; `-t zip` compares a column as text. Either way, a column you
-select comes back exactly as it is written in the file.
+1,000 rows, unless a schema says otherwise; `-t zip` compares a column as
+text. Either way, a column you select comes back exactly as it is written in
+the file.
 
 See [what a query can do](https://coreydmccarty.dev/datapy/sql-support/) for the full rules and limits.
 
