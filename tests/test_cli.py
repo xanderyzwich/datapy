@@ -1,3 +1,4 @@
+import csv
 import errno
 import io
 import os
@@ -8,6 +9,7 @@ import threading
 
 import pytest
 
+import datapy.cli
 from datapy.cli import main
 
 
@@ -265,6 +267,22 @@ def test_forgotten_columns_are_not_taken_for_piped_input(people, monkeypatch, ca
     # A column list that is not a file name still reads the piped input.
     assert main(["-s", "name"]) == 0
     assert capsys.readouterr().out == "name\nAnn\n"
+
+
+@pytest.mark.parametrize("legacy", [None, True], ids=["this Python", "as before 3.11"])
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"])
+def test_fields_holding_a_line_break_are_quoted_whatever_the_ending(ending, legacy):
+    """Python 3.10 quoted only the characters of the line terminator."""
+    out = io.StringIO()
+    rows = [["a", "b"], ["1", "two\nlines"], ["2", "bare\rreturn"], ["3", "x,y"]]
+    options = {} if legacy is None else {"legacy": legacy}
+    writer = datapy.cli._csv_writer(out, ",", ending, **options)
+    writer.writerows(rows)
+    assert out.getvalue() == ending.join(
+        ["a,b", '1,"two\nlines"', '2,"bare\rreturn"', '3,"x,y"', ""]
+    )
+    # And it reads back as the same rows.
+    assert list(csv.reader(io.StringIO(out.getvalue(), newline=""))) == rows
 
 
 def piped(data: bytes, *arguments, **environment):

@@ -309,6 +309,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
 
+class _LineEnding:
+    """Writes what the csv module writes, ending lines with `ending` instead.
+
+    Before Python 3.11 the csv module quoted a field only if it held a
+    character of the line terminator, so with a terminator of "\\n" a field
+    holding a bare "\\r" was written unquoted, and with "\\r" one holding
+    "\\n" was: either way the output no longer read back as the same rows.
+    The writer is given "\\r\\n", which makes it quote both, and each row's
+    terminator is swapped for the ending wanted as the row is written.
+    """
+
+    def __init__(self, out, ending: str):
+        self._out = out
+        self._ending = ending
+
+    def write(self, text: str):
+        if text.endswith("\r\n"):
+            text = text[:-2] + self._ending
+        return self._out.write(text)
+
+
+def _csv_writer(out, delimiter: str, ending: str, legacy=sys.version_info < (3, 11)):
+    """A csv writer that ends lines with `ending` and quotes line breaks."""
+    if legacy:
+        return csv.writer(
+            _LineEnding(out, ending), delimiter=delimiter, lineterminator="\r\n"
+        )
+    return csv.writer(out, delimiter=delimiter, lineterminator=ending)
+
+
 def _reader_went_away(error: OSError, windows: bool = os.name == "nt") -> bool:
     """Whether an error means whatever was reading our output has closed it."""
     if isinstance(error, BrokenPipeError):
@@ -335,9 +365,7 @@ def _write(statement: str, args: argparse.Namespace) -> int:
             skip_bad_rows=args.skip_bad_rows,
         ) as rows:
             # Lines end the way they do in the file that was read.
-            writer = csv.writer(
-                sys.stdout, delimiter=delimiter, lineterminator=rows.line_ending
-            )
+            writer = _csv_writer(sys.stdout, delimiter, rows.line_ending)
             if not args.no_header:
                 writer.writerow(rows.columns)
             for count, row in enumerate(rows, start=1):
