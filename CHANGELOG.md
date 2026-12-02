@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- `is distinct from` and a comment containing the word `from` are no longer
+  mistaken for a second file. Comments in a statement are now ignored.
+
 ## 0.2.0
 
 The first working release. Version 0.1 on PyPI was an empty placeholder.

@@ -1,21 +1,83 @@
-"""Find the file a statement names and rewrite the statement for SQLite."""
+"""Find the file a statement names and rewrite the statement for SQLite.
+
+A statement is split into tokens once, and every decision is made from that
+list: which file it names, where a `$N` column is, whether it can be run a
+row at a time. SQLite still parses and runs the statement; the tokens only
+tell strings, quoted names and comments apart from the rest, so that nothing
+inside them is mistaken for a keyword.
+"""
 
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from datapy._errors import DatapyError
 
-# One pass over a statement: string literals and quoted identifiers are matched
-# so that nothing inside them is mistaken for a from clause or a $N column.
-_TOKENS = re.compile(
+
+class Token(NamedTuple):
+    kind: str  # space, comment, string, name, position, number, word, op, file
+    text: str
+    start: int  # offset in the statement
+    depth: int  # how many brackets the token is inside
+
+    @property
+    def word(self) -> str:
+        """The lower-cased keyword or identifier, or "" for any other kind."""
+        return self.text.lower() if self.kind == "word" else ""
+
+
+_LEXER = re.compile(
     r"""
-      (?P<from>\bfrom\s+)(?P<file>'[^']*'|"[^"]*"|[^\s;,()]+)
-    | (?P<quoted>'(?:[^']|'')*'|"(?:[^"]|"")*")
-    | \$(?P<position>\d+)
+      (?P<space>\s+)
+    | (?P<comment>--[^\n]*|/\*.*?(?:\*/|\Z))
+    | (?P<string>'(?:[^']|'')*')
+    | (?P<name>"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])
+    | (?P<position>\$\d+)
+    | (?P<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
+    | (?P<word>[^\W\d]\w*)
+    | (?P<op><>|!=|==|<=|>=|\|\||<<|>>|.)
     """,
-    re.IGNORECASE | re.VERBOSE,
+    re.VERBOSE | re.DOTALL,
 )
+
+# A file name does not have to be quoted, so it is read by its own rule: it
+# runs up to the next space, comma, semicolon or bracket.
+_FILE = re.compile(r"""'[^']*'|"[^"]*"|[^\s;,()]+""")
+_SKIPPED = ("space", "comment")
+
+
+def tokenize(statement: str) -> list[Token]:
+    """Split a statement into tokens. Joining their text gives it back."""
+    tokens = []
+    position, depth = 0, 0
+    previous_word = ""
+    expect_file = False
+    while position < len(statement):
+        match = _LEXER.match(statement, position)
+        kind = match.lastgroup
+        if expect_file and kind not in _SKIPPED and match.group(0) != "(":
+            match = _FILE.match(statement, position)
+            kind = "file"
+        text = match.group(0)
+        if text == ")":
+            depth = max(depth - 1, 0)
+        tokens.append(Token(kind, text, position, depth))
+        if text == "(":
+            depth += 1
+        position = match.end()
+        if kind in _SKIPPED:
+            continue
+        # "a is distinct from b" compares two values: it is not a from clause.
+        expect_file = (
+            kind == "word" and text.lower() == "from" and previous_word != "distinct"
+        )
+        previous_word = text.lower() if kind == "word" else ""
+    return tokens
+
+
+def _significant(tokens: list[Token]) -> list[Token]:
+    return [token for token in tokens if token.kind not in _SKIPPED]
 
 
 def clean(statement: str) -> str:
@@ -29,18 +91,16 @@ def quote(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 
-def _unquote(token: str) -> str:
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "'\"":
-        return token[1:-1]
-    return token
+def _unquote(text: str) -> str:
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return text
 
 
 def find_files(statement: str) -> set[str]:
     """Return every file named in a from clause of the statement."""
     files = {
-        _unquote(m.group("file"))
-        for m in _TOKENS.finditer(statement)
-        if m.group("file")
+        _unquote(token.text) for token in tokenize(statement) if token.kind == "file"
     }
     if not files:
         raise DatapyError("no file found: expected 'from <file>' in the query")
@@ -49,33 +109,32 @@ def find_files(statement: str) -> set[str]:
 
 def rewrite(statement: str, table: str, columns: list[str]) -> str:
     """Point every from clause at the loaded table and turn $N into column names."""
-
-    def replace(match: re.Match) -> str:
-        if match.group("file"):
-            return match.group("from") + quote(table)
-        if match.group("position"):
-            position = int(match.group("position"))
+    parts = []
+    for token in tokenize(statement):
+        if token.kind == "file":
+            parts.append(quote(table))
+        elif token.kind == "position":
+            position = int(token.text[1:])
             if not 1 <= position <= len(columns):
                 raise DatapyError(
                     f"${position} is out of range: {table} has {len(columns)} column(s)"
                 )
-            return quote(columns[position - 1])
-        return match.group(0)
+            parts.append(quote(columns[position - 1]))
+        elif token.kind == "comment":
+            parts.append(" ")
+        else:
+            parts.append(token.text)
+    return "".join(parts).strip()
 
-    return _TOKENS.sub(replace, statement)
-
-
-_QUOTED = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*\"""")
-_TRAILING_LIMIT = re.compile(r"\s+limit\s+(\d+)\s*$", re.IGNORECASE)
 
 # Any of these means a row's output can depend on other rows, so the whole
 # file has to be available. Unquoted column names that happen to match are
 # caught too, which only costs speed, never correctness.
-_NEEDS_EVERY_ROW = re.compile(
-    r"""\b(distinct|order|group|having|limit|offset|union|intersect|except|over
-    |window|join|natural|cross|with|values|rowid|oid|_rowid_)\b|--|/\*""",
-    re.IGNORECASE | re.VERBOSE,
+_NEEDS_EVERY_ROW = frozenset(
+    """distinct order group having limit offset union intersect except over
+    window join natural cross with values rowid oid _rowid_""".split()
 )
+_ROW_IDS = frozenset(["rowid", "oid", "_rowid_"])
 
 #: Functions whose result depends only on the row they are given. A function
 #: that is not listed here is assumed to need every row.
@@ -96,10 +155,21 @@ def split_row_wise(sql: str):
     against the whole file. The caller still has to check which functions and
     subqueries the statement uses.
     """
+    tokens = _significant(tokenize(sql))
     limit = None
-    match = _TRAILING_LIMIT.search(sql)
-    if match:
-        sql, limit = sql[: match.start()], int(match.group(1))
-    if _NEEDS_EVERY_ROW.search(_QUOTED.sub('""', sql)):
-        return None
+    if (
+        len(tokens) >= 2
+        and tokens[-2].word == "limit"
+        and tokens[-2].depth == 0
+        and tokens[-1].kind == "number"
+        and tokens[-1].text.isdigit()
+    ):
+        sql, limit = sql[: tokens[-2].start].rstrip(), int(tokens[-1].text)
+        tokens = tokens[:-2]
+    for token in tokens:
+        if token.word in _NEEDS_EVERY_ROW:
+            return None
+        # A quoted name is not a keyword, but "rowid" still means the row id.
+        if token.kind == "name" and token.text[1:-1].lower() in _ROW_IDS:
+            return None
     return sql, limit

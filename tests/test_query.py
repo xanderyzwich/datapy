@@ -1,5 +1,6 @@
 import pytest
 
+import datapy
 from datapy import DatapyError, query
 
 PEOPLE = """name, age, job, zip
@@ -107,11 +108,29 @@ def test_errors(people, statement, message):
 
 def test_query_cannot_write_files(people, tmp_path):
     target = tmp_path / "out.db"
-    with pytest.raises(DatapyError):
-        query(f"vacuum into '{target}' -- from {people}")
-    with pytest.raises(DatapyError):
-        query(f"attach '{target}' as other -- from {people}")
+    with datapy.open(people) as data:
+        for statement in (f"vacuum into '{target}'", f"attach '{target}' as other"):
+            with pytest.raises(DatapyError, match="only select statements"):
+                data._table.execute(statement)
+            with pytest.raises(DatapyError):
+                query(f"{statement} -- from {people}")
     assert not target.exists()
+
+
+def test_from_is_only_a_file_in_a_from_clause(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,1\n2,\n")
+    assert rows(query(f"select a from {path} where a is distinct from b")) == [(2,)]
+    assert rows(query(f"select a from {path} where a is not distinct from b")) == [(1,)]
+
+
+def test_comments_are_ignored(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("a\n1\n2\n")
+    assert len(query(f"select a from {path} -- from elsewhere, $9")) == 2
+    assert len(query(f"select a /* from x */ from {path} limit 1 /* one */")) == 1
+    with pytest.raises(DatapyError, match="no file found"):
+        query(f"select 1 -- from {path}")
 
 
 def test_too_many_fields(tmp_path):

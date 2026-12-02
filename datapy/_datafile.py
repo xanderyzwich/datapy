@@ -155,7 +155,10 @@ class _Table:
 
 def _explain(error: Exception) -> str:
     message = str(error)
-    if "not authorized" in message or "prohibited" in message:
+    if any(
+        phrase in message
+        for phrase in ("not authorized", "prohibited", "authorization denied")
+    ):
         return "only select statements are supported"
     if "one statement at a time" in message:
         return "only one statement can be run at a time"
