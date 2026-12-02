@@ -125,7 +125,9 @@ path lists live in `tools/ci.py` (and are mirrored in `.github/labeler.yml`);
 
 If a publish or deploy fails part-way, run the **Main** workflow by hand from
 the Actions tab: it publishes the current version if PyPI does not have it
-yet, and redeploys the site.
+yet, and redeploys the site. If only the GitHub release failed after the
+upload succeeded, use **Re-run failed jobs** on that run instead: the release
+is its own job, so that re-runs it alone with the files that were published.
 
 ## The documentation site
 
