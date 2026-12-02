@@ -123,6 +123,66 @@ such as `age + 1` or `count(*)`, is a number.
 - `unfit`: values in a numeric column that are not numbers, counted by
   column (see `Stream.unfit`).
 
+## `datapy.schema_of(path, *, header: bool = True, delimiter: str = ',', text = ()) -> Schema`
+
+Describe a data file as a `Schema`, from its first 1,000 rows.
+
+A column is `integer` or `decimal` when every value there is one, and
+`text` otherwise. `header`, `delimiter` and `text` mean the same as for
+`datapy.open()`; `text` columns are described as text.
+
+Save the result with `save()` to reuse it, and edit it where the first
+rows were not typical.
+
+## `datapy.Schema(columns, *, delimiter: str = ',', header: bool = True)`
+
+A description of a data file: its columns, their types, and its layout.
+
+Make one from a file with `datapy.schema_of()`, load a saved one with
+`Schema.load()`, or write one by hand. Pass it as `schema=` to
+`datapy.open()`, `datapy.query()` or `datapy.stream()` to read a file
+with these types instead of guessing them from its first rows.
+
+- `columns`: the column names and their types, in order, as a dict or a
+  list of `(name, type)` pairs. A type is `"text"`, `"integer"` (a whole
+  number of any size) or `"decimal"`.
+- `delimiter`: the single character that separates fields.
+- `header`: whether the first line of the file holds the column names.
+  When false the names here are given to the columns in order.
+
+Saved as JSON:
+
+    {
+      "delimiter": ",",
+      "header": true,
+      "columns": [
+        {"name": "id", "type": "integer"},
+        {"name": "amount", "type": "decimal"}
+      ]
+    }
+
+### `Schema.load(path) -> Schema`
+
+Read a schema saved as JSON.
+
+### `Schema.from_dict(data: dict) -> Schema`
+
+Make a schema from a dict shaped like the saved JSON.
+
+### `Schema.save(path, *, force: bool = False)`
+
+Save the schema as JSON. `"-"` writes it to standard output.
+
+An existing file is not replaced unless `force` is true.
+
+### `Schema.to_dict() -> dict`
+
+The schema as a dict shaped like the saved JSON.
+
+### `Schema.to_json() -> str`
+
+The schema as JSON text, one column to a line.
+
 ## `datapy.Stream`
 
 The rows of a query, produced one at a time as you iterate.

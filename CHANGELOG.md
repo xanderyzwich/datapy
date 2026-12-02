@@ -2,6 +2,12 @@
 
 ## 0.3.0
 
+### Added
+
+- `datapy.schema_of()` describes a file's columns and their types as a
+  `datapy.Schema`, which can be saved as JSON, edited, and loaded again
+  with `Schema.load()`.
+
 ### Changed
 
 - A value that is not a number in a numeric column (an `N/A` after the first

@@ -18,9 +18,10 @@ __version__ = "0.3.0"
 
 from datapy._datafile import DataFile, Result, Stream, query, stream
 from datapy._errors import DatapyError
+from datapy._schema import Schema, schema_of
 
 # Tracebacks and reprs show the public name, not the internal module.
-for _public in (DataFile, DatapyError, Result, Stream):
+for _public in (DataFile, DatapyError, Result, Schema, Stream, schema_of):
     _public.__module__ = __name__
 del _public
 
@@ -52,8 +53,10 @@ __all__ = [
     "DataFile",
     "DatapyError",
     "Result",
+    "Schema",
     "Stream",
     "query",
+    "schema_of",
     "stream",
     "__version__",
 ]

@@ -109,6 +109,10 @@ def api_reference() -> str:
         if inspect.isfunction(member) and not name.startswith("_"):
             out += _entry("###", f"DataFile.{name}", member)
     out += _entry("##", "datapy.Result", datapy.Result)
+    out += _entry("##", "datapy.schema_of", datapy.schema_of)
+    out += _entry("##", "datapy.Schema", datapy.Schema)
+    for name in ("load", "from_dict", "save", "to_dict", "to_json"):
+        out += _entry("###", f"Schema.{name}", getattr(datapy.Schema, name))
     out += ["", "## `datapy.Stream`", "", inspect.getdoc(datapy.Stream)]
     out += _entry("###", "Stream.close", datapy.Stream.close)
     out += ["", "## `datapy.DatapyError`", "", inspect.getdoc(datapy.DatapyError)]
