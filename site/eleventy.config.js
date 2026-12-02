@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateSitemap, sitePathFor } from "./scripts/sitemap.cjs";
 
 const SITE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SITE, "..");
@@ -95,9 +96,32 @@ function prepareContent() {
   }
 }
 
+// Written once a production build has finished. Sources are the real files at
+// the repository root, not the generated copies in _content/ (those are not
+// tracked by git, so their dates would be the time of the build).
+function writeSitemap({ dir, results, runMode, outputMode }) {
+  if (runMode !== "build" || outputMode !== "fs") return;
+  const sources = new Map(
+    Object.entries(PAGES).map(([source, page]) => [page.url, source]),
+  );
+  const sitemap = generateSitemap({
+    baseUrl: LINKS.home,
+    outputDir: dir.output,
+    pathPrefix: PATH_PREFIX,
+    pages: results.map(({ outputPath }) => {
+      const source = sources.get(sitePathFor(outputPath, dir.output));
+      return { outputPath, source: source && path.join(REPO_ROOT, source) };
+    }),
+  });
+  console.log(
+    `[sitemap] ${sitemap.count} pages, ${sitemap.withLastmod} with a last-modified date`,
+  );
+}
+
 export default function (eleventyConfig) {
   prepareContent();
   eleventyConfig.on("eleventy.after", buildStyles);
+  eleventyConfig.on("eleventy.after", writeSitemap);
   eleventyConfig.addWatchTarget("./styles/");
   eleventyConfig.addGlobalData("links", LINKS);
   eleventyConfig.addGlobalData("version", packageVersion());

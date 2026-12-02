@@ -147,6 +147,14 @@ rendered markdown is styled by the `.prose` rules in the stylesheet. The
 header and footer link to the repository, the PyPI page and the main site;
 those addresses are `LINKS` in `site/eleventy.config.js`.
 
+The build also writes `sitemap.xml`, which the main site lists in its sitemap
+index, so search engines find these pages through
+<https://coreydmccarty.dev/sitemap_index.xml>. It lists the pages in `PAGES`
+and nothing else. Each date is when that page's source file last changed in
+git, so the site workflow fetches the full history instead of the latest
+commit. `site/scripts/sitemap.cjs` is shared with other sites: change it
+upstream, never in this copy. `npm test` runs its tests.
+
 ```sh
 cd site
 npm ci
