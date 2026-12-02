@@ -34,11 +34,12 @@ def open(
     text=(),
     skip_bad_rows: bool = False,
     schema=None,
+    typed: bool | None = None,
 ) -> DataFile:
     """Open a file for querying. Use it in a `with` block.
 
     Returns a `DataFile`; see that class for what `header`, `delimiter`,
-    `text`, `skip_bad_rows` and `schema` mean.
+    `text`, `skip_bad_rows`, `schema` and `typed` mean.
     """
     return DataFile(
         path,
@@ -47,6 +48,7 @@ def open(
         text=text,
         skip_bad_rows=skip_bad_rows,
         schema=schema,
+        typed=typed,
     )
 
 

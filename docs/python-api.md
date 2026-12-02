@@ -16,23 +16,23 @@ internal and may change without notice.
 The command line entry point is `datapy.cli`, which uses only the names
 exported here.
 
-## `datapy.open(path, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None) -> DataFile`
+## `datapy.open(path, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None, typed: bool | None = None) -> DataFile`
 
 Open a file for querying. Use it in a `with` block.
 
 Returns a `DataFile`; see that class for what `header`, `delimiter`,
-`text`, `skip_bad_rows` and `schema` mean.
+`text`, `skip_bad_rows`, `schema` and `typed` mean.
 
-## `datapy.query(statement: str, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None) -> Result`
+## `datapy.query(statement: str, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None, typed: bool | None = None) -> Result`
 
 Run one select statement against the file named in its `from` clause.
 
 A shortcut for opening the file, running a single query and closing it.
 The whole result is held in memory; use `datapy.stream()` for large
-results. `header`, `delimiter`, `text`, `skip_bad_rows` and `schema` mean
-the same as for `datapy.open()`.
+results. `header`, `delimiter`, `text`, `skip_bad_rows`, `schema` and
+`typed` mean the same as for `datapy.open()`.
 
-## `datapy.stream(statement: str, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None) -> Stream`
+## `datapy.stream(statement: str, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None, typed: bool | None = None) -> Stream`
 
 Run one select statement and return a `Stream` of its rows.
 
@@ -43,10 +43,10 @@ stops reading as soon as you stop iterating. A statement that needs every
 row first (`order by`, `group by`, `count(*)`, a subquery...) is loaded
 into a temporary database on disk and then streamed from there.
 
-`header`, `delimiter`, `text`, `skip_bad_rows` and `schema` mean the same
-as for `datapy.open()`.
+`header`, `delimiter`, `text`, `skip_bad_rows`, `schema` and `typed` mean
+the same as for `datapy.open()`.
 
-## `datapy.DataFile(path, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None)`
+## `datapy.DataFile(path, *, header: bool | None = None, delimiter: str | None = None, text = (), skip_bad_rows: bool = False, schema = None, typed: bool | None = None)`
 
 A delimited text file opened for querying.
 
@@ -70,6 +70,12 @@ ones that sort, group or count. The file itself is never modified.
   saved one. The file is read with its column types instead of guessing
   them, and with its delimiter and header unless `delimiter` or `header`
   is given. The file's columns must be the schema's, in any order.
+- `typed`: return a numeric column selected on its own as a Python
+  number: `int` for whole numbers, `decimal.Decimal` for decimals, which
+  keeps the written form (`Decimal("10.50")`). A value that is not a
+  number comes back as `None`. On by default with a schema; without one,
+  the types are guessed from the first 1,000 rows. Values worked out by
+  the statement, such as `sum(amount)`, are as SQLite computes them.
 
 Without a schema, a column is compared as a number when every value in
 the first 1,000 rows is one. Use `text` for a column that only looks

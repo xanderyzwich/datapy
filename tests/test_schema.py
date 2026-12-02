@@ -1,5 +1,6 @@
 """A schema describes a file once, so that it can be read the same way again."""
 
+import decimal
 import io
 import json
 
@@ -171,7 +172,7 @@ def test_a_schema_decides_the_types(orders, given_as, opened):
             result = data.query(statement)
     else:
         result = datapy.query(statement, schema=given)
-    assert rows(result) == [("1", "01234")]
+    assert rows(result) == [(1, 1234)]  # a schema returns typed values
 
 
 def test_a_declared_number_is_not_guessed_from_the_first_rows(tmp_path):
@@ -184,7 +185,7 @@ def test_a_declared_number_is_not_guessed_from_the_first_rows(tmp_path):
         f"select n from {path} where n > 4",
         schema={"columns": [{"name": "n", "type": "integer"}]},
     )
-    assert rows(declared) == [("12",)]
+    assert rows(declared) == [(12,)]
     assert declared.unfit == {"n": 1}
 
 
@@ -195,7 +196,7 @@ def test_a_declared_integer_too_large_for_sqlite_is_still_exact(tmp_path):
         f"select id from {path} order by id",
         schema={"columns": [{"name": "id", "type": "integer"}]},
     )
-    assert rows(result) == [("12345678901234567890",), ("12345678901234567891",)]
+    assert rows(result) == [(12345678901234567890,), (12345678901234567891,)]
 
 
 def test_columns_are_matched_by_name_in_any_order(tmp_path):
@@ -204,7 +205,7 @@ def test_columns_are_matched_by_name_in_any_order(tmp_path):
     schema = Schema({"a": "integer", "b": "text"})
     result = datapy.query(f"select * from {path} where a > 1", schema=schema)
     assert result.columns == ["B", "a"]
-    assert rows(result) == [("x", "2")]
+    assert rows(result) == [("x", 2)]
 
 
 def test_a_file_that_does_not_match_the_schema(tmp_path):
@@ -224,7 +225,7 @@ def test_a_schema_names_the_columns_of_a_file_without_a_header(tmp_path):
     schema = Schema({"name": "text", "age": "integer"}, delimiter=";", header=False)
     result = datapy.query(f"select name, $2 from {path} where age < 10", schema=schema)
     assert result.columns == ["name", "age"]
-    assert rows(result) == [("Bob", "7")]
+    assert rows(result) == [("Bob", 7)]
     with pytest.raises(
         DatapyError, match="has 2 fields to a line, but the schema has 1"
     ):
@@ -240,7 +241,7 @@ def test_options_given_directly_win_over_the_schema(tmp_path):
     schema = Schema({"a": "integer", "b": "integer"}, delimiter=";")
     assert rows(
         datapy.query(f"select a from {path}", schema=schema, delimiter=",")
-    ) == [("1",)]
+    ) == [(1,)]
     with pytest.raises(DatapyError, match="does not match the schema"):
         datapy.query(f"select a from {path}", schema=schema)  # read with ";"
     texts = datapy.query(
@@ -256,3 +257,78 @@ def test_a_schema_of_the_wrong_kind(orders):
         datapy.query("select * from orders.csv", schema=42)
     with pytest.raises(DatapyError, match="cannot read schema nope.json"):
         datapy.open(orders, schema="nope.json")
+
+
+PRICES = """item,price,qty,id
+a,10.50,+5,12345678901234567890
+b,1e3,12,7
+c,N/A,,8
+"""
+TYPES = {"item": "text", "price": "decimal", "qty": "integer", "id": "integer"}
+D = decimal.Decimal
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["query", "open"])
+@pytest.mark.parametrize(
+    "statement, expected",
+    [
+        (
+            "select * from prices.csv",
+            [
+                ("a", D("10.50"), 5, 12345678901234567890),
+                ("b", D("1E+3"), 12, 7),
+                ("c", None, None, 8),
+            ],
+        ),
+        (
+            "select price as p from prices.csv where price > 5 order by p",
+            [(D("10.50"),), (D("1E+3"),)],
+        ),
+        ("select qty, item from prices.csv order by 1 desc limit 1", [(12, "b")]),
+        # Worked out by SQLite, so not converted.
+        ("select qty + 1, sum(price) from prices.csv where item = 'a'", [(6, 10.5)]),
+        ("select count(price) from prices.csv", [(2,)]),
+        # Not one plain select: SQLite's own numbers.
+        (
+            "select qty from prices.csv where qty > 10 union select 1 from prices.csv",
+            [(1,), (12,)],
+        ),
+    ],
+)
+def test_typed_values(tmp_path, monkeypatch, opened, statement, expected):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "prices.csv").write_text(PRICES)
+    if opened:
+        with datapy.open("prices.csv", schema=TYPES_SCHEMA) as data:
+            result = data.query(statement)
+    else:
+        result = datapy.query(statement, schema=TYPES_SCHEMA)
+    assert rows(result) == expected
+    assert [type(value) for value in rows(result)[0]] == [
+        type(value) for value in expected[0]
+    ]
+
+
+TYPES_SCHEMA = Schema(TYPES)
+
+
+def test_typed_can_be_turned_off_or_used_without_a_schema(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("n,x\n10.50,1\n")
+    statement = f"select n, x from {path}"
+    assert rows(datapy.query(statement)) == [("10.50", "1")]
+    assert rows(datapy.query(statement, typed=True)) == [(D("10.50"), 1)]
+    schema = Schema({"n": "decimal", "x": "text"})
+    assert rows(datapy.query(statement, schema=schema)) == [(D("10.50"), "1")]
+    assert rows(datapy.query(statement, schema=schema, typed=False)) == [("10.50", "1")]
+    with datapy.stream(statement, schema=schema) as streamed:
+        assert streamed.streamed
+        assert rows(streamed) == [(D("10.50"), "1")]
+
+
+def test_a_value_that_is_not_a_number_comes_back_as_none(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("n\n1\n-\n2.5\n")
+    result = datapy.query(f"select n from {path}", schema=Schema({"n": "integer"}))
+    assert rows(result) == [(1,), (None,), (None,)]
+    assert result.unfit == {"n": 1}  # 2.5 is a number, if not a whole one

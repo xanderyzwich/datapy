@@ -214,6 +214,7 @@ def test_a_value_that_is_not_a_number_compares_as_empty(tmp_path, monkeypatch, o
     def run(statement):
         if opened:
             with datapy.open(path) as data:
+                assert data.unfit == {"age": 2}
                 return data.query(statement.replace(str(path), "t"))
         return datapy.query(statement)
 

@@ -11,6 +11,10 @@
   reads a file with the schema's column types instead of guessing them from
   its first 1,000 rows, and with its delimiter and header. The file's
   columns must match the schema's, in any order.
+- With a schema, a numeric column selected on its own comes back to Python as
+  an `int` or a `decimal.Decimal` (which keeps the written form, such as
+  `Decimal("10.50")`), and a value that is not a number as `None`.
+  `typed=False` keeps strings; `typed=True` gives numbers without a schema.
 
 ### Changed
 
