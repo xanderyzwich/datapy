@@ -1,0 +1,6 @@
+# Check every text file out with Unix line endings, on Windows too, so that
+# formatting, generated docs and test data are byte-for-byte the same on
+# every system the checks run on.
+* text=auto eol=lf
+# Stored with Windows line endings; leave the licence exactly as it is.
+LICENSE.txt -text

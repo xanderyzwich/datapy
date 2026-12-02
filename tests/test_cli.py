@@ -280,6 +280,7 @@ def piped(data: bytes, *arguments, **environment):
     return done.stdout
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no LC_ALL locales")
 @pytest.mark.parametrize("locale", ["C.UTF-8", "C", "POSIX"])
 def test_piped_bytes_are_read_like_a_file(locale):
     expected = "name\ncafé €5\n".encode("utf-8")

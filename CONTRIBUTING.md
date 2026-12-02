@@ -105,7 +105,7 @@ When a pull request is opened or updated:
 
 | Check | Runs when | What it does |
 |---|---|---|
-| Checks | always | black, the generated docs check, the tests on every supported Python, and a build of the package whose wheel is installed and tested |
+| Checks | always | black, the generated docs check, the tests on every supported Python on Linux and on the oldest and newest on Windows and macOS, and a build of the package whose wheel is installed and tested |
 | Version is raised | the package changed | fails unless the version went up by one step, is not on PyPI yet, and has a section in `CHANGELOG.md` |
 | Site | docs or site changed | builds the documentation site |
 | Labels | always | labels the pull request by what it touches; `release` means merging it will publish to PyPI, `site` that it will redeploy the docs |

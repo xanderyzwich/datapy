@@ -9,6 +9,7 @@
   input was empty.
 - `datapy ... | head` ends quietly in every case. If the file had a problem
   further on, closing the pipe early could end in a traceback.
+- The tests now run on Windows and macOS as well as Linux.
 
 ### Changed
 
@@ -75,6 +76,8 @@ The first working release. Version 0.1 on PyPI was an empty placeholder.
 - Numeric columns are detected from the first 1,000 rows, so comparisons on
   them are numeric.
 - Queries are read-only: only `select` statements are accepted.
+
+- The tests now run on Windows and macOS as well as Linux.
 
 ### Changed
 

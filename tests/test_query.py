@@ -1,5 +1,7 @@
 import pytest
 
+import sqlite3
+
 import datapy
 from datapy import DatapyError, query
 
@@ -137,6 +139,10 @@ def test_query_cannot_write_files(people, tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.skipif(
+    sqlite3.sqlite_version_info < (3, 39, 0),
+    reason="'is distinct from' arrived in SQLite 3.39",
+)
 def test_from_is_only_a_file_in_a_from_clause(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,1\n2,\n")
