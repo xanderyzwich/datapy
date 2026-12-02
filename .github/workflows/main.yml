@@ -52,7 +52,6 @@ jobs:
       url: https://pypi.org/project/datapy/${{ needs.changes.outputs.version }}/
     permissions:
       id-token: write # PyPI trusted publishing; no API token is stored
-      contents: write # to create the tag and GitHub release
     steps:
       # The files built and tested by the checks, not a fresh build.
       - uses: actions/download-artifact@v8
@@ -60,7 +59,23 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-      - name: Tag the release on GitHub
+
+  # A job of its own, so that if it fails, "Re-run failed jobs" retries just
+  # this. Re-running the publish job would try the upload again, which PyPI
+  # refuses for a version it already has.
+  release:
+    name: Tag v${{ needs.changes.outputs.version }} on GitHub
+    needs: [changes, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the tag and GitHub release
+    steps:
+      # The same files that were published.
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.changes.outputs.version }}

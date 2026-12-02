@@ -68,6 +68,9 @@ class Stream:
     - `streamed`: true when the file is being read as you iterate; false when
       the statement needed the whole file to be loaded first (sorting,
       grouping, counting and the like).
+    - `line_ending`: how lines end in the file, taken from its first line:
+      `"\\n"`, `"\\r\\n"` (Windows) or `"\\r"`. Write the rows out with
+      it to keep the file's own convention.
     - `skipped`: with `skip_bad_rows`, how many rows have been left out so
       far for having the wrong number of fields. Final once the last row has
       been read.
@@ -83,6 +86,10 @@ class Stream:
     @property
     def skipped(self) -> int:
         return self._source.skipped
+
+    @property
+    def line_ending(self) -> str:
+        return self._source.line_ending
 
     def __iter__(self) -> Stream:
         return self

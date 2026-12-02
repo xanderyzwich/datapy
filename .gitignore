@@ -7,6 +7,8 @@ build/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+.coverage.*
 node_modules/
 site/_site/
 site/_content/

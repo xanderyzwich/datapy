@@ -47,3 +47,24 @@ jobs:
     needs: changes
     if: needs.changes.outputs.site == 'true'
     uses: ./.github/workflows/site.yml
+
+  # The one check for branch protection to require. Adding, renaming or
+  # removing a job above then never means changing the repository settings,
+  # as long as the job is listed in `needs` (tests/test_ci.py checks that).
+  all-passed:
+    name: All checks passed
+    if: always()
+    needs: [changes, version, checks, site]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every check passed or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done

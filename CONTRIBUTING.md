@@ -8,9 +8,9 @@ python -m venv .venv
 pip install -e '.[dev]'
 ```
 
-The `dev` extra installs pytest, black and build. Datapy itself has no runtime
-dependencies, and that should stay true: anything a change needs at run time
-has to come from the Python standard library.
+The `dev` extra installs pytest, pytest-cov, black and build. Datapy itself
+has no runtime dependencies, and that should stay true: anything a change
+needs at run time has to come from the Python standard library.
 
 ## Before you commit
 
@@ -18,12 +18,17 @@ has to come from the Python standard library.
 black .                    # format
 python tools/gendocs.py    # rebuild the generated docs
 pytest                     # tests, formatting check and docs checks
+pytest --cov               # the same, and which lines no test runs
 ```
 
 `pytest` fails if any file is not black-formatted, if a generated doc is out of
 date, or if an example in the hand-written docs no longer produces the output
 shown. To have black run on every commit, `pip install pre-commit` and run
 `pre-commit install`.
+
+`pytest --cov` fails when less of the code is run by the tests than the
+`fail_under` figure in `pyproject.toml`. The checks on a pull request run it
+this way, so new code needs tests that reach it.
 
 AI coding agents should read [AGENTS.md](AGENTS.md) first: it lists the
 decisions that are settled and the process to follow.
@@ -100,7 +105,7 @@ When a pull request is opened or updated:
 
 | Check | Runs when | What it does |
 |---|---|---|
-| Checks | always | black, the generated docs check, the tests on every supported Python, and a build of the package whose wheel is installed and tested |
+| Checks | always | black, the generated docs check, the tests on every supported Python on Linux and on the oldest and newest on Windows and macOS, and a build of the package whose wheel is installed and tested |
 | Version is raised | the package changed | fails unless the version went up by one step, is not on PyPI yet, and has a section in `CHANGELOG.md` |
 | Site | docs or site changed | builds the documentation site |
 | Labels | always | labels the pull request by what it touches; `release` means merging it will publish to PyPI, `site` that it will redeploy the docs |
@@ -120,7 +125,9 @@ path lists live in `tools/ci.py` (and are mirrored in `.github/labeler.yml`);
 
 If a publish or deploy fails part-way, run the **Main** workflow by hand from
 the Actions tab: it publishes the current version if PyPI does not have it
-yet, and redeploys the site.
+yet, and redeploys the site. If only the GitHub release failed after the
+upload succeeded, use **Re-run failed jobs** on that run instead: the release
+is its own job, so that re-runs it alone with the files that were published.
 
 ## The documentation site
 
@@ -165,4 +172,6 @@ These are settings on GitHub and PyPI, not files in the repository:
    to approve each upload). `github-pages` is created automatically.
 3. **GitHub Pages**: set the source to "GitHub Actions".
 4. **Branch protection** on `master`: require a pull request, and require the
-   checks to pass, including "Version is raised".
+   one status check "All checks passed". It passes only when every other check
+   on the pull request has passed or was not needed (the version check on a
+   docs-only change, say), so the list never has to change when a job does.

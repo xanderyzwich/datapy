@@ -14,7 +14,7 @@ The command line entry point is `datapy.cli`, which uses only the names
 exported here.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 from datapy._datafile import DataFile, Result, Stream, query, stream
 from datapy._errors import DatapyError

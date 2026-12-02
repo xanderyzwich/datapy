@@ -103,6 +103,17 @@ def test_a_stream_is_closed_when_exhausted_or_left_early(people):
     assert list(result) == []
 
 
+def test_line_ending_is_taken_from_the_first_line(tmp_path):
+    for ending in ("\n", "\r\n", "\r"):
+        path = tmp_path / "t.csv"
+        path.write_bytes(f"a,b{ending}1,2{ending}".encode())
+        with datapy.stream(f"select * from {path}") as result:
+            assert result.line_ending == ending
+            assert rows(result) == [("1", "2")]
+        with datapy.open(path) as data:
+            assert data.stream("select * from t").line_ending == ending
+
+
 def test_datafile_stream(people):
     with datapy.open("people.csv") as loaded:
         result = loaded.stream("select name from people order by name limit 2")

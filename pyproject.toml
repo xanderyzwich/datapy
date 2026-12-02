@@ -24,7 +24,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest", "build", "black>=26,<27"]
+dev = ["pytest", "pytest-cov", "build", "black>=26,<27"]
 
 [project.scripts]
 datapy = "datapy.cli:main"
@@ -46,3 +46,20 @@ target-version = ["py310"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A test still running after this long gets every thread's stack written to
+# standard error, so a hang shows where it is waiting.
+faulthandler_timeout = 120
+
+[tool.coverage.run]
+source = ["datapy"]
+branch = true
+# The command line tests run datapy as a separate process; measure those too.
+patch = ["subprocess"]
+parallel = true
+
+[tool.coverage.report]
+# Just under what the suite reaches, so that new code without tests fails the
+# build. Raise it when coverage rises; do not lower it to get a change in.
+fail_under = 96
+show_missing = true
+skip_covered = true

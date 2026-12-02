@@ -71,7 +71,8 @@ Do not reopen these without the maintainer asking.
 - **Input is UTF-8, with Windows-1252 for any byte that is not**, decided a
   byte at a time by a decoding error handler so that clean input costs
   nothing. Files and standard input are decoded by the same code, never by
-  the locale. Output is UTF-8. Do not add encoding detection that reads
+  the locale. Output is UTF-8, and its lines end the way the input's first
+  line does; standard output is never allowed to translate them. Do not add encoding detection that reads
   ahead or scans the file.
 - **A row must have one field per column.** Too few or too many stops the
   query; `-k` / `skip_bad_rows` skips and counts such rows. Never pad or
@@ -135,6 +136,9 @@ Do not reopen these without the maintainer asking.
 
 ### Tests
 
+- Coverage is enforced: `pytest --cov` must stay at or above `fail_under` in
+  `pyproject.toml`. Add tests rather than lowering the figure, and check
+  that a new test really reaches the code it is named for.
 - A behaviour change comes with a test. A new command line form needs both a
   test that it works and a test for the usage error when it is misused.
 - A statement shape that affects streaming goes in the lists in

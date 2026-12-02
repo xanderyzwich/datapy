@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import os
 import re
 import sys
@@ -251,6 +252,14 @@ def build_statement(parser: argparse.ArgumentParser, args: argparse.Namespace) -
     names = ["FILE"] if args.all else ["COLUMNS", "FILE"]
     form = "-sa FILE" if args.all else "-s COLUMNS FILE"
     if len(words) == len(names) - 1 and not sys.stdin.isatty():
+        if words and os.path.isfile(words[0]):
+            # In a script standard input is never a terminal, so a forgotten
+            # COLUMNS would otherwise be read as "this file's name is a
+            # column, and the data is piped in".
+            parser.error(
+                f"missing COLUMNS: {words[0]!r} is a file. Expected {form}, "
+                "or -sa FILE for every column"
+            )
         words = words + ["-"]  # FILE left out and input is piped in
     if len(words) < len(names):
         parser.error(f"missing {names[len(words)]}: expected {form}")
@@ -285,13 +294,68 @@ def main(argv: list[str] | None = None) -> int:
     args.query += literal
 
     statement = build_statement(parser, args)
+    try:
+        return _write(statement, args)
+    except OSError as error:
+        if not _reader_went_away(error):
+            raise
+        # `datapy ... | head`: the reader has all it wants. Stop reading the
+        # file and exit quietly, as other tools do. Python would otherwise
+        # complain again when it flushes standard output on the way out.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass  # standard output is not a real file
+        return 0
+
+
+class _LineEnding:
+    """Writes what the csv module writes, ending lines with `ending` instead.
+
+    Before Python 3.11 the csv module quoted a field only if it held a
+    character of the line terminator, so with a terminator of "\\n" a field
+    holding a bare "\\r" was written unquoted, and with "\\r" one holding
+    "\\n" was: either way the output no longer read back as the same rows.
+    The writer is given "\\r\\n", which makes it quote both, and each row's
+    terminator is swapped for the ending wanted as the row is written.
+    """
+
+    def __init__(self, out, ending: str):
+        self._out = out
+        self._ending = ending
+
+    def write(self, text: str):
+        if text.endswith("\r\n"):
+            text = text[:-2] + self._ending
+        return self._out.write(text)
+
+
+def _csv_writer(out, delimiter: str, ending: str, legacy=sys.version_info < (3, 11)):
+    """A csv writer that ends lines with `ending` and quotes line breaks."""
+    if legacy:
+        return csv.writer(
+            _LineEnding(out, ending), delimiter=delimiter, lineterminator="\r\n"
+        )
+    return csv.writer(out, delimiter=delimiter, lineterminator=ending)
+
+
+def _reader_went_away(error: OSError, windows: bool = os.name == "nt") -> bool:
+    """Whether an error means whatever was reading our output has closed it."""
+    if isinstance(error, BrokenPipeError):
+        return True
+    # Windows reports a closed pipe as an invalid argument.
+    return windows and error.errno == errno.EINVAL
+
+
+def _write(statement: str, args: argparse.Namespace) -> int:
+    """Run the statement and write its rows to standard output as csv."""
     if hasattr(sys.stdout, "reconfigure"):
         # Input is read as UTF-8 whatever the locale, so output is written
-        # the same way: what was read can always be written back.
-        sys.stdout.reconfigure(encoding="utf-8")
+        # the same way: what was read can always be written back. Line
+        # endings are written as given, not translated (as Windows would).
+        sys.stdout.reconfigure(encoding="utf-8", newline="")
     delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
     text = [name for value in args.text for name in value.split(",") if name.strip()]
-    writer = csv.writer(sys.stdout, delimiter=delimiter, lineterminator="\n")
     try:
         with stream(
             statement,
@@ -300,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
             text=text,
             skip_bad_rows=args.skip_bad_rows,
         ) as rows:
+            # Lines end the way they do in the file that was read.
+            writer = _csv_writer(sys.stdout, delimiter, rows.line_ending)
             if not args.no_header:
                 writer.writerow(rows.columns)
             for count, row in enumerate(rows, start=1):
@@ -318,8 +384,4 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         print(f"datapy: error: {error}", file=sys.stderr)
         return 1
-    except BrokenPipeError:
-        # The reader went away (e.g. `datapy ... | head`): stop reading the
-        # file and exit quietly.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0
