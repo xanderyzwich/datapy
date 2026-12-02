@@ -20,7 +20,7 @@ import os
 import re
 import sys
 
-from datapy import DatapyError, __version__, schema_of, stream
+from datapy import DatapyError, Schema, __version__, schema_of, stream
 
 USAGE = """\
 %(prog)s -sa FILE [-w CONDITION] [-g COLUMNS] [-o COLUMNS] [-l COUNT]
@@ -48,6 +48,7 @@ examples:
   datapy 'select name, job from people.csv where age > 40'
   cat people.csv | datapy -sa -w '$2 > 40' | head
   datapy --schema-of orders.csv orders.json
+  datapy -sa orders-2026-12.csv --schema orders.json -w 'amount > 990'
 
 Rows are read and written as they go, so a query that only picks columns and
 filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
@@ -55,8 +56,8 @@ any size. Sorting, grouping and counting need every row first: those load
 the file into a temporary database on disk, not into memory.
 
 A column is compared as a number when every value in its first 1,000 rows is
-one. Use -t to compare a column as text. Values are written out exactly as
-they are in the file.
+one, unless --schema says what each column is. Use -t to compare a column as
+text. Values are written out exactly as they are in the file.
 
 Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
@@ -164,8 +165,8 @@ def build_parser() -> argparse.ArgumentParser:
         "-d",
         "--delimiter",
         metavar="CHAR",
-        default=",",
-        help="field delimiter for input and output, e.g. ';' or '\\t' (default ',')",
+        help="field delimiter for input and output, e.g. ';' or '\\t' "
+        "(default ',', or the schema's)",
     )
     modifiers.add_argument(
         "-t",
@@ -191,6 +192,12 @@ def build_parser() -> argparse.ArgumentParser:
         "them out and reporting how many, instead of stopping at the first",
     )
 
+    modifiers.add_argument(
+        "--schema",
+        metavar="SCHEMA",
+        help="read FILE with the column types, delimiter and header of a schema "
+        "saved by --schema-of, instead of guessing the types",
+    )
     modifiers.add_argument(
         "--force",
         action="store_true",
@@ -364,12 +371,14 @@ def _write_schema(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     """Describe a data file and write the schema to the file named."""
     if args.select or args.all or len(args.query) != 2:
         parser.error("expected --schema-of FILE SCHEMA")
+    if args.schema:
+        parser.error("--schema does not apply to --schema-of")
     if build_clauses(parser, args):
         parser.error("-w, -g, -o, -l and -q do not apply to --schema-of")
     data, target = args.query
     if target != "-" and os.path.exists(target) and os.path.samefile(data, target):
         parser.error(f"{target} is the data file; give the schema another name")
-    delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
+    delimiter = _delimiter(args) or ","
     text = [name for value in args.text for name in value.split(",") if name.strip()]
     try:
         schema = schema_of(
@@ -380,6 +389,11 @@ def _write_schema(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         print(f"datapy: error: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+def _delimiter(args: argparse.Namespace) -> str | None:
+    """The -d value, with the two characters \\t read as a tab."""
+    return "\t" if args.delimiter == "\\t" else args.delimiter
 
 
 def _reader_went_away(error: OSError, windows: bool = os.name == "nt") -> bool:
@@ -397,19 +411,24 @@ def _write(statement: str, args: argparse.Namespace) -> int:
         # the same way: what was read can always be written back. Line
         # endings are written as given, not translated (as Windows would).
         sys.stdout.reconfigure(encoding="utf-8", newline="")
-    delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
     text = [name for value in args.text for name in value.split(",") if name.strip()]
     try:
+        schema = Schema.load(args.schema) if args.schema else None
+        # As given here, else as in the schema, else the defaults.
+        delimiter = _delimiter(args) or (schema.delimiter if schema else ",")
+        header = not args.no_header and (schema.header if schema else True)
         with stream(
             statement,
-            header=not args.no_header,
+            header=header,
             delimiter=delimiter,
             text=text,
             skip_bad_rows=args.skip_bad_rows,
+            schema=schema,
+            typed=False,  # written out as text, exactly as in the file
         ) as rows:
             # Lines end the way they do in the file that was read.
             writer = _csv_writer(sys.stdout, delimiter, rows.line_ending)
-            if not args.no_header:
+            if header:
                 writer.writerow(rows.columns)
             for count, row in enumerate(rows, start=1):
                 writer.writerow(row)

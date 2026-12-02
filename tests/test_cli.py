@@ -348,6 +348,47 @@ def test_schema_of_usage_errors(tmp_path, monkeypatch, capsys, arguments, messag
     assert (tmp_path / "t.csv").read_text() == "a\n1\n"
 
 
+def test_query_with_a_schema(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "orders.csv").write_text("id;amount\n1;N/A\n2;10.50\n3;7\n")
+    datapy.Schema({"id": "integer", "amount": "decimal"}, delimiter=";").save(
+        "orders.json"
+    )
+    # Guessed from the rows, amount would be text: "N/A" > "8" > "10.50".
+    assert main(["-sa", "orders.csv", "--schema", "orders.json", "-o", "amount"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "id;amount\n1;N/A\n3;7\n2;10.50\n"
+    assert captured.err == (
+        "datapy: 1 value is not a number in column 'amount', so treated as empty\n"
+    )
+    # -d given here wins over the schema's, for output too.
+    (tmp_path / "comma.csv").write_text("id,amount\n4,1.0\n")
+    assert main(["-sa", "comma.csv", "--schema", "orders.json", "-d", ","]) == 0
+    assert capsys.readouterr().out == "id,amount\n4,1.0\n"
+
+
+def test_a_schema_for_a_file_without_a_header(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("Ann,49\nBob,7\n")
+    datapy.Schema({"name": "text", "age": "integer"}, header=False).save("t.json")
+    assert main(["-s", "name", "t.csv", "--schema", "t.json", "-w", "age < 10"]) == 0
+    assert capsys.readouterr().out == "Bob\n"  # no header in, none out
+
+
+def test_schema_problems_on_the_command_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t.csv").write_text("a\n1\n")
+    assert main(["-sa", "t.csv", "--schema", "missing.json"]) == 1
+    assert "cannot read schema missing.json" in capsys.readouterr().err
+    datapy.Schema({"b": "text"}).save("t.json")
+    assert main(["-sa", "t.csv", "--schema", "t.json"]) == 1
+    assert "does not match the schema" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as stopped:
+        main(["--schema-of", "t.csv", "x.json", "--schema", "t.json"])
+    assert stopped.value.code == 2
+    assert "--schema does not apply to --schema-of" in capsys.readouterr().err
+
+
 def piped(data: bytes, *arguments, **environment):
     """Run the real command with bytes on standard input."""
     try:

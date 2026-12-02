@@ -18,6 +18,8 @@
 - `datapy --schema-of FILE SCHEMA` writes FILE's schema to the file SCHEMA,
   or prints it when SCHEMA is `-`. It will not replace an existing file
   without `--force`, nor write over the data file.
+- `--schema SCHEMA` reads a file with a saved schema's types, delimiter and
+  header. Values are still written out exactly as they are in the file.
 
 ### Changed
 

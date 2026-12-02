@@ -37,10 +37,11 @@ With -s. Each takes one value, and they can be in any order.
 |---|---|
 | `-a`, `--all` | With -s, select all columns, so COLUMNS is left out |
 | `-f`, `--file` | Query a data file directly (the default, and the only mode so far) |
-| `-d CHAR`, `--delimiter CHAR` | Field delimiter for input and output, e.g. ';' or '\t' (default ',') |
+| `-d CHAR`, `--delimiter CHAR` | Field delimiter for input and output, e.g. ';' or '\t' (default ',', or the schema's) |
 | `-t COLUMNS`, `--text COLUMNS` | Compare these columns as text even if they look like numbers, e.g. -t zip or -t 'zip, $4' |
 | `-H`, `--no-header` | The first line is data; refer to columns as $1, $2... |
 | `-k`, `--skip-bad-rows` | Keep going past rows with the wrong number of fields, leaving them out and reporting how many, instead of stopping at the first |
+| `--schema SCHEMA` | Read FILE with the column types, delimiter and header of a schema saved by --schema-of, instead of guessing the types |
 | `--force` | With --schema-of, replace SCHEMA if it already exists |
 
 ## Other
@@ -71,6 +72,7 @@ examples:
   datapy 'select name, job from people.csv where age > 40'
   cat people.csv | datapy -sa -w '$2 > 40' | head
   datapy --schema-of orders.csv orders.json
+  datapy -sa orders-2026-12.csv --schema orders.json -w 'amount > 990'
 
 Rows are read and written as they go, so a query that only picks columns and
 filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
@@ -78,8 +80,8 @@ any size. Sorting, grouping and counting need every row first: those load
 the file into a temporary database on disk, not into memory.
 
 A column is compared as a number when every value in its first 1,000 rows is
-one. Use -t to compare a column as text. Values are written out exactly as
-they are in the file.
+one, unless --schema says what each column is. Use -t to compare a column as
+text. Values are written out exactly as they are in the file.
 
 Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
