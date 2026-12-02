@@ -11,6 +11,7 @@ the code is the single source of truth for both. Standard library only.
 
 from __future__ import annotations
 
+import difflib
 import inspect
 import pathlib
 import sys
@@ -64,7 +65,11 @@ def cli_reference() -> str:
 def _annotation(value) -> str:
     if value is inspect.Parameter.empty:
         return ""
-    return value if isinstance(value, str) else getattr(value, "__name__", str(value))
+    if isinstance(value, str):
+        return value
+    # Only a plain class is named by its __name__. Python 3.14 also gives
+    # `X | None` a __name__ ("Union"), which would hide what it holds.
+    return value.__name__ if isinstance(value, type) else str(value)
 
 
 def signature(obj) -> str:
@@ -131,8 +136,17 @@ def main(argv: list[str]) -> int:
     for path, render in GENERATED.items():
         text = render()
         if check:
-            if not path.exists() or path.read_text(encoding="utf-8") != text:
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            if current != text:
                 stale.append(path.relative_to(ROOT))
+                sys.stderr.writelines(
+                    difflib.unified_diff(
+                        current.splitlines(keepends=True),
+                        text.splitlines(keepends=True),
+                        f"{path.name} (committed)",
+                        f"{path.name} (generated)",
+                    )
+                )
         else:
             path.write_text(text, encoding="utf-8")
             print(f"wrote {path.relative_to(ROOT)}")
