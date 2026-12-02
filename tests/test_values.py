@@ -3,7 +3,7 @@
 import pytest
 
 import datapy
-from datapy import _datafile
+from datapy import _datafile, _reader
 from datapy._statement import rewrite
 
 ITEMS = """item,price,qty,code
@@ -171,7 +171,37 @@ def test_numbers_too_large_for_sqlite_compare_exactly(
 
 def test_a_column_named_like_the_stored_copy(tmp_path):
     path = tmp_path / "t.csv"
-    path.write_text("n,n:text\n01,a\n2,b\n")
+    path.write_text("n,n:text\n1.50,a\n2,b\n")
+    assert rewrite(
+        "select * from t where n < 2", "t", ["n", "n:text"], ["n"]
+    ).layout == {"n": "both"}
     result = datapy.query(f"select * from {path} where n < 2")
     assert result.columns == ["n", "n:text"]
-    assert [tuple(row) for row in result] == [("01", "a")]
+    assert [tuple(row) for row in result] == [("1.50", "a")]
+
+
+def test_other_values_in_a_column_of_very_large_numbers(tmp_path, monkeypatch):
+    # The type comes from the first rows; later values may be anything.
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text("id\n12345678901234567890\n7\nn/a\n2.5\nabc\n1e30\n")
+    in_order = ["2.5", "7", "12345678901234567890", "1e30", "abc", "n/a"]
+    statement = f"select id from {path} order by id"
+    assert [row[0] for row in datapy.query(statement)] == in_order
+    with datapy.open(path) as opened:
+        assert [row[0] for row in opened.query("select id from t order by id")] == (
+            in_order
+        )
+    over_five = f"select id from {path} where id > 5 and id < 99999999999999999999"
+    assert [row[0] for row in datapy.query(over_five)] == ["12345678901234567890", "7"]
+
+
+def test_bad_rows_are_counted_as_they_are_reached(tmp_path, monkeypatch):
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
+    monkeypatch.setattr(_datafile, "BATCH_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text("a,b\n1,2\n3,4\n5\n6,7\n8,9,10\n11,12\n")
+    with datapy.stream(f"select a from {path}", skip_bad_rows=True) as result:
+        assert result.streamed and result.skipped == 0
+        assert [row[0] for row in result] == ["1", "3", "6", "11"]
+        assert result.skipped == 2
