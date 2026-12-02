@@ -49,8 +49,9 @@ filters rows (-s, -w, -l) uses a small, fixed amount of memory on a file of
 any size. Sorting, grouping and counting need every row first: those load
 the file into a temporary database on disk, not into memory.
 
-A column is treated as a number when every value in its first 1,000 rows is
-one. Use -t to keep a column as text.
+A column is compared as a number when every value in its first 1,000 rows is
+one. Use -t to compare a column as text. Values are written out exactly as
+they are in the file.
 
 Put each value in single quotes. Without them the shell treats > and < as
 redirects and expands * and $1. Use double quotes when the value contains
@@ -156,7 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="COLUMNS",
         action="append",
         default=[],
-        help="keep these columns as text even if they look like numbers, "
+        help="compare these columns as text even if they look like numbers, "
         "e.g. -t zip or -t 'zip, $4'",
     )
     modifiers.add_argument(

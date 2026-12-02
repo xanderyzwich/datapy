@@ -13,6 +13,10 @@ choose; the result is the same either way.
 | picks columns and filters rows: `-s`, `-w`, `-l` | **streamed**: rows are read, checked and written a batch at a time | small and fixed, whatever the file size |
 | sorts, groups, counts, removes duplicates, or uses a subquery: `-o`, `-g`, `count(*)`... | **loaded**: the file is first copied into a temporary database on disk | small and fixed; uses temporary disk space about the size of the file |
 
+A numeric column that a query both returns and sorts or filters by is stored
+twice in that temporary database, once as written and once as a number.
+Columns the query does not work with are stored once, as written.
+
 A streamed query starts writing rows almost immediately and stops reading the
 file as soon as it has enough, so these return at once on a file of any size:
 
@@ -41,14 +45,16 @@ such as `tail -f`.
 
 ## Column types come from the first 1,000 rows
 
-To avoid reading a file twice, datapy decides whether each column is a number
-or text from its first 1,000 rows. For a file with fewer rows than that,
-every row is considered.
+To avoid reading a file twice, datapy decides whether each column is compared
+as a number or as text from its first 1,000 rows. For a file with fewer rows
+than that, every row is considered.
 
-If a column looks numeric at the start but is not really (an id column whose
-first leading zero appears on row 5,000, say), later values are affected: a
-value that is not a number at all stays text, but `007` would be read as `7`.
-Tell datapy to keep such a column as text:
+Values are always written out as they are in the file, so this only affects
+filtering, sorting and arithmetic. If a column looks numeric at the start but
+is not really (an id column whose first leading zero appears on row 5,000,
+say), a later `007` is still compared as the number 7, and a later value that
+is not a number at all sorts after every number. Tell datapy to compare such
+a column as text:
 
 ```sh
 datapy -sa parts.csv -t code

@@ -30,7 +30,7 @@ def test_several_queries_read_the_file_once(path):
         pathlib.Path(path).unlink()
         assert len(people.query("select * from people.csv")) == 3
         row = people.query("select $1, $2 from people.csv where $1 = 'Bob'").rows[0]
-        assert (row["name"], row["age"]) == ("Bob", 7)
+        assert (row["name"], row["age"]) == ("Bob", "7")
 
 
 def test_file_can_be_named_by_path_file_name_or_stem(tmp_path, path):

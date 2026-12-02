@@ -128,7 +128,8 @@ with datapy.open("people.csv") as people:
     print(people.columns)                      # ['name', 'age', 'job']
 
     for row in people.query("select name, age from people.csv where age > 40"):
-        print(row["name"], row[1])             # by column name or position
+        print(row["name"], row[1])             # by column name or position;
+                                               # values are strings, as in the file
 
     minors = people.query("select $1 from people where $2 < 18")
     print(len(minors))
@@ -154,9 +155,10 @@ Problems with a file or a statement raise `datapy.DatapyError`. The
 
 One `select` statement against one file. The statement is run by SQLite, so
 `where`, `order by`, `group by`, `limit` and SQLite's built-in functions all
-work. A column is treated as numeric when every value in it is a number, so
+work. A column is compared as a number when every value in it is one, so
 `age > 40` compares numbers rather than text. That is decided from the first
-1,000 rows; `-t zip` keeps a column as text.
+1,000 rows; `-t zip` compares a column as text. Either way, a column you
+select comes back exactly as it is written in the file.
 
 See [what a query can do](https://coreydmccarty.dev/datapy/sql-support/) for the full rules and limits.
 

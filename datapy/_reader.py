@@ -90,6 +90,11 @@ class Source:
             self.close()
             raise
 
+    @property
+    def numeric(self) -> list[str]:
+        """The columns that are compared as numbers."""
+        return [name for name, kind in zip(self.columns, self.types) if kind != "TEXT"]
+
     def rows(self):
         """Every row in the file, each padded to the full width. Single use."""
         sample, self._sample = self._sample, []

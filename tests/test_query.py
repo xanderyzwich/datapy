@@ -25,7 +25,7 @@ def test_select_all(people):
     result = query(f"select * from {people}")
     assert result.columns == ["name", "age", "job", "zip"]
     assert len(result) == 3
-    assert rows(result)[0] == ("Ann", 49, "engineer", "01234")
+    assert rows(result)[0] == ("Ann", "49", "engineer", "01234")
 
 
 def test_select_columns_by_name(people):
@@ -36,7 +36,7 @@ def test_select_columns_by_name(people):
 def test_select_columns_by_position(people):
     result = query(f"select $2, $1 from {people} where $1 = 'Ann'")
     assert result.columns == ["age", "name"]
-    assert rows(result) == [(49, "Ann")]
+    assert rows(result) == [("49", "Ann")]
 
 
 def test_numbers_compare_as_numbers(people):
@@ -68,7 +68,7 @@ def test_delimiter_and_quoted_file_name(tmp_path):
     path = tmp_path / "my data.txt"
     path.write_text("a|b\n1|x\n2.5|y\n")
     result = query(f"select a from \"{path}\" where b = 'y'", delimiter="|")
-    assert rows(result) == [(2.5,)]
+    assert rows(result) == [("2.5",)]
 
 
 def test_dollar_and_from_inside_strings_are_left_alone(tmp_path):
@@ -82,8 +82,8 @@ def test_missing_and_empty_fields(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,\n2\n3,4\n")
     assert rows(query(f"select a from {path} where b is null order by a")) == [
-        (1,),
-        (2,),
+        ("1",),
+        ("2",),
     ]
 
 
@@ -140,8 +140,10 @@ def test_query_cannot_write_files(people, tmp_path):
 def test_from_is_only_a_file_in_a_from_clause(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,1\n2,\n")
-    assert rows(query(f"select a from {path} where a is distinct from b")) == [(2,)]
-    assert rows(query(f"select a from {path} where a is not distinct from b")) == [(1,)]
+    assert rows(query(f"select a from {path} where a is distinct from b")) == [("2",)]
+    assert rows(query(f"select a from {path} where a is not distinct from b")) == [
+        ("1",)
+    ]
 
 
 def test_comments_are_ignored(tmp_path):

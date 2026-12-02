@@ -59,11 +59,12 @@ ones that sort, group or count. The file itself is never modified.
   names. When false the first line is data and columns are only available
   by position, as `$1`, `$2`...
 - `delimiter`: the single character that separates fields.
-- `text`: columns to keep as text even if their values look like numbers,
+- `text`: columns to compare as text even if their values look like numbers,
   given by name or position: `text=["zip", "$4"]`.
 
-A column is treated as a number when every value in the first 1,000 rows
+A column is compared as a number when every value in the first 1,000 rows
 is one. Use `text` for a column that only looks numeric at the start.
+Either way, its values are returned as they are written in the file.
 
 Attributes:
 
@@ -104,6 +105,10 @@ The rows returned by a query, all held in memory.
 Iterate over it to get the rows, or use `len()` for the row count. Each
 row can be indexed by position (`row[0]`) or by column name
 (`row["name"]`).
+
+A column of the file comes back as a string, exactly as it is written
+there, or `None` where the field is empty. A value that was worked out,
+such as `age + 1` or `count(*)`, is a number.
 
 - `columns`: the column names, in order.
 - `rows`: the rows, as a list.

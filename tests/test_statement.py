@@ -62,7 +62,7 @@ def test_find_files(statement, files):
 
 def test_rewrite_drops_comments_and_names_the_table():
     sql = rewrite("select $2 from a.csv -- $9 from b", "a.csv", ["x", "y"])
-    assert sql == 'select "y" from "a.csv"'
+    assert sql.sql == 'select "y" from "a.csv"'
 
 
 @pytest.mark.parametrize(

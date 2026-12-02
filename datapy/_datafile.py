@@ -16,6 +16,7 @@ from datapy._statement import (
     quote,
     rewrite,
     split_row_wise,
+    text_column,
 )
 
 #: Rows held in memory at once when a statement is run a batch at a time.
@@ -37,6 +38,10 @@ class Result:
     Iterate over it to get the rows, or use `len()` for the row count. Each
     row can be indexed by position (`row[0]`) or by column name
     (`row["name"]`).
+
+    A column of the file comes back as a string, exactly as it is written
+    there, or `None` where the field is empty. A value that was worked out,
+    such as `age + 1` or `count(*)`, is a number.
 
     - `columns`: the column names, in order.
     - `rows`: the rows, as a list.
@@ -96,9 +101,14 @@ class Stream:
 
 
 class _Table:
-    """A SQLite table shaped like a data file, readable but not writable by queries."""
+    """A SQLite table shaped like a data file, readable but not writable by queries.
 
-    def __init__(self, database: str, source: Source):
+    `layout` says how each numeric column is stored (see `rewrite`). One that
+    is both returned and compared is stored twice, so the value can be handed
+    back exactly as it is in the file.
+    """
+
+    def __init__(self, database: str, source: Source, layout: dict[str, str]):
         self.name = quote(source.path)
         self._locked = False
         self.functions = set()
@@ -106,17 +116,25 @@ class _Table:
         self.conn = sqlite3.connect(database)
         self.conn.execute("pragma journal_mode = off")
         self.conn.execute("pragma synchronous = off")
-        definitions = ", ".join(
-            f"{quote(name)} {kind}" for name, kind in zip(source.columns, source.types)
-        )
-        self.conn.execute(f"create table {self.name} ({definitions})")
-        # An empty field is null in every column. Numeric columns: SQLite
-        # converts the text itself, and a field of only spaces is empty too.
-        values = ", ".join(
-            "nullif(?, '')" if kind == "TEXT" else "nullif(trim(?), '')"
-            for kind in source.types
-        )
-        self._insert = f"insert into {self.name} values ({values})"
+        # An empty field is null in every column. A number is converted by
+        # SQLite itself, and a numeric field of only spaces is empty too.
+        definitions, values, copies = [], [], []
+        for index, (name, kind) in enumerate(zip(source.columns, source.types)):
+            stored = "text" if kind == "TEXT" else layout.get(name, "text")
+            if stored == "text":
+                definitions.append(f"{quote(name)} TEXT")
+                values.append("nullif(?, '')")
+            else:
+                definitions.append(f"{quote(name)} {kind}")
+                values.append("nullif(trim(?), '')")
+            if stored == "both":
+                copies.append((index, name))
+        for index, name in copies:
+            definitions.append(f"{quote(text_column(name, source.columns))} TEXT")
+            values.append("nullif(?, '')")
+        self._copied = [index for index, _ in copies]
+        self.conn.execute(f"create table {self.name} ({', '.join(definitions)})")
+        self._insert = f"insert into {self.name} values ({', '.join(values)})"
         self.conn.commit()
         self.conn.row_factory = sqlite3.Row
         self.conn.set_authorizer(self._authorize)
@@ -138,6 +156,9 @@ class _Table:
         try:
             if replace:
                 self.conn.execute(f"delete from {self.name}")
+            if self._copied:
+                copied = self._copied
+                rows = (row + [row[index] for index in copied] for row in rows)
             self.conn.executemany(self._insert, rows)
             self.conn.commit()
         finally:
@@ -193,11 +214,12 @@ class DataFile:
       names. When false the first line is data and columns are only available
       by position, as `$1`, `$2`...
     - `delimiter`: the single character that separates fields.
-    - `text`: columns to keep as text even if their values look like numbers,
+    - `text`: columns to compare as text even if their values look like numbers,
       given by name or position: `text=["zip", "$4"]`.
 
-    A column is treated as a number when every value in the first 1,000 rows
+    A column is compared as a number when every value in the first 1,000 rows
     is one. Use `text` for a column that only looks numeric at the start.
+    Either way, its values are returned as they are written in the file.
 
     Attributes:
 
@@ -211,19 +233,23 @@ class DataFile:
         self._load(source)
 
     @classmethod
-    def _from_source(cls, source: Source) -> DataFile:
+    def _from_source(cls, source: Source, layout: dict[str, str]) -> DataFile:
         data = cls.__new__(cls)
-        data._load(source)
+        data._load(source, layout)
         return data
 
-    def _load(self, source: Source) -> None:
+    def _load(self, source: Source, layout: dict[str, str] | None = None) -> None:
         self.path = source.path
         self.columns = source.columns
+        self._numeric = source.numeric
+        # The statements are not known yet, so every numeric column is kept
+        # both as a number and as it is in the file.
+        self._layout = layout or {name: "both" for name in self._numeric}
         self._table = None
         try:
             # An empty name is a private database in a temporary file: SQLite
             # keeps a small cache in memory and spills the rest to disk.
-            self._table = _Table("", source)
+            self._table = _Table("", source, self._layout)
             self._table.fill(source.rows())
         except BaseException:
             self.close()
@@ -282,7 +308,10 @@ class DataFile:
                 raise DatapyError(
                     f"the query names {name}, but the open file is {self.path}"
                 )
-        return self._run(rewrite(statement, self.path, self.columns))
+        rewritten = rewrite(
+            statement, self.path, self.columns, self._numeric, self._layout
+        )
+        return self._run(rewritten.sql)
 
     def _run(self, sql: str, close=None) -> Stream:
         cursor = self._table.execute(sql)
@@ -351,12 +380,12 @@ def stream(
     source = Source(files.pop(), header=header, delimiter=delimiter, text=text)
     table = None
     try:
-        sql = rewrite(statement, source.path, source.columns)
+        sql, layout = rewrite(statement, source.path, source.columns, source.numeric)
         split = split_row_wise(sql)
         if split is not None:
             # Compiling against the empty table reports syntax errors before
             # any data is read, and tells us what the statement uses.
-            table = _Table(":memory:", source)
+            table = _Table(":memory:", source, layout)
             row_sql, limit = split
             cursor = table.execute(row_sql)
             cursor.fetchall()
@@ -370,7 +399,7 @@ def stream(
                 return Stream(_names(cursor), rows, close, streamed=True)
             table.close()
             table = None
-        data = DataFile._from_source(source)
+        data = DataFile._from_source(source, layout)
         try:
             return data._run(sql, data.close)
         except BaseException:

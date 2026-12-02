@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- A column you select is returned exactly as it is written in the file.
+  Numeric columns used to be converted, so `10.50` came back as `10.5`, `3`
+  in a column of decimals as `3.0`, `+5` as `5`, and a leading zero after the
+  first 1,000 rows was dropped. Filtering, sorting and arithmetic still use
+  the number. In Python a selected column is now a string; select `age + 0`
+  for a number.
+
 - `is distinct from` and a comment containing the word `from` are no longer
   mistaken for a second file. Comments in a statement are now ignored.
 - An empty field is `null` in every column. Before, it was `null` in a numeric
