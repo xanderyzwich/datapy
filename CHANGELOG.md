@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+### Changed
+
+- A value that is not a number in a numeric column (an `N/A` after the first
+  1,000 rows, say) is treated as empty when comparing, sorting and
+  calculating. It used to sort above every number, so `-w 'age > 60'`
+  matched it and `max(age)` could return it. It is still returned as
+  written. The command line reports how many there were; in Python the count
+  is `unfit` on the result.
+
 ## 0.2.2
 
 ### Fixed

@@ -75,6 +75,9 @@ Attributes:
 - `path`: the path the file was opened with.
 - `columns`: the column names, in order.
 - `skipped`: how many rows were left out by `skip_bad_rows`.
+- `unfit`: values in a numeric column that are not numbers, counted by
+  column. They are treated as empty when comparing, sorting and
+  calculating, but still returned as written.
 - `closed`: true once the file has been closed.
 
 ### `DataFile.close()`
@@ -103,7 +106,7 @@ Run a select statement and return a `Stream` of its rows.
 Takes the same statements as `query()`, but hands the rows over one
 at a time instead of collecting them.
 
-## `datapy.Result(columns: list[str], rows: list[sqlite3.Row])`
+## `datapy.Result(columns: list[str], rows: list[sqlite3.Row], unfit: dict[str, int] = <factory>)`
 
 The rows returned by a query, all held in memory.
 
@@ -117,6 +120,8 @@ such as `age + 1` or `count(*)`, is a number.
 
 - `columns`: the column names, in order.
 - `rows`: the rows, as a list.
+- `unfit`: values in a numeric column that are not numbers, counted by
+  column (see `Stream.unfit`).
 
 ## `datapy.Stream`
 
@@ -136,6 +141,11 @@ or call `close()`, if you stop before the last row.
 - `skipped`: with `skip_bad_rows`, how many rows have been left out so
   far for having the wrong number of fields. Final once the last row has
   been read.
+- `unfit`: values in a numeric column that are not numbers (an `N/A`
+  after the first 1,000 rows, say), counted by column. They are treated
+  as empty when comparing, sorting and calculating, but still returned as
+  written. Only columns the statement compares or calculates with are
+  checked. Final once the last row has been read.
 
 ### `Stream.close()`
 

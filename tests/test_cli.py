@@ -285,6 +285,22 @@ def test_fields_holding_a_line_break_are_quoted_whatever_the_ending(ending, lega
     assert list(csv.reader(io.StringIO(out.getvalue(), newline=""))) == rows
 
 
+def test_values_that_are_not_numbers_are_reported(tmp_path, capsys):
+    path = tmp_path / "t.csv"
+    path.write_text("n,m\n1,1\n2,2\n" + "N/A,x\n" * 2)
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr("datapy._reader.SAMPLE_ROWS", 2)
+        assert main(["-sa", str(path), "-w", "n > 1 or m > 1"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "n,m\n2,2\n"
+        assert captured.err == (
+            "datapy: 2 values are not numbers in column 'n', so treated as empty\n"
+            "datapy: 2 values are not numbers in column 'm', so treated as empty\n"
+        )
+        assert main(["-sa", str(path)]) == 0  # nothing compared, nothing checked
+        assert capsys.readouterr().err == ""
+
+
 def piped(data: bytes, *arguments, **environment):
     """Run the real command with bytes on standard input."""
     try:

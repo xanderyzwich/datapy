@@ -185,7 +185,8 @@ def test_other_values_in_a_column_of_very_large_numbers(tmp_path, monkeypatch):
     monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
     path = tmp_path / "t.csv"
     path.write_text("id\n12345678901234567890\n7\nn/a\n2.5\nabc\n1e30\n")
-    in_order = ["2.5", "7", "12345678901234567890", "1e30", "abc", "n/a"]
+    # Values that are not numbers compare as empty, so sort first.
+    in_order = ["n/a", "abc", "2.5", "7", "12345678901234567890", "1e30"]
     statement = f"select id from {path} order by id"
     assert [row[0] for row in datapy.query(statement)] == in_order
     with datapy.open(path) as opened:
@@ -194,6 +195,47 @@ def test_other_values_in_a_column_of_very_large_numbers(tmp_path, monkeypatch):
         )
     over_five = f"select id from {path} where id > 5 and id < 99999999999999999999"
     assert [row[0] for row in datapy.query(over_five)] == ["12345678901234567890", "7"]
+
+
+LATE = (
+    "name,age\n"
+    + "".join(f"p{i},{20 + i % 50}\n" for i in range(5))
+    + ("late,N/A\nempty,\nodd,-\n")
+)
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["query", "open"])
+def test_a_value_that_is_not_a_number_compares_as_empty(tmp_path, monkeypatch, opened):
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 3)
+    monkeypatch.setattr(_datafile, "BATCH_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text(LATE)
+
+    def run(statement):
+        if opened:
+            with datapy.open(path) as data:
+                return data.query(statement.replace(str(path), "t"))
+        return datapy.query(statement)
+
+    over = run(f"select name, age from {path} where age > 22")
+    assert [tuple(row) for row in over] == [("p3", "23"), ("p4", "24")]
+    assert over.unfit == {"age": 2}  # "" is empty, not unfit
+    # Still returned as written, and left out of calculations.
+    everything = run(f"select name, age from {path} order by age desc")
+    assert [row["age"] for row in everything][-3:] == ["N/A", None, "-"]
+    assert tuple(run(f"select max(age), count(age) from {path}").rows[0]) == (24, 5)
+    # Run on its own, a statement checks only the columns it compares; an
+    # open file has checked every numeric column once, when it was read.
+    assert run(f"select age from {path}").unfit == ({"age": 2} if opened else {})
+
+
+def test_values_that_are_not_numbers_in_a_large_number_column(tmp_path, monkeypatch):
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text("id\n12345678901234567890\n7\nN/A\n")
+    result = datapy.query(f"select id from {path} where id > 5 order by id")
+    assert [row[0] for row in result] == ["7", "12345678901234567890"]
+    assert result.unfit == {"id": 1}
 
 
 def test_bad_rows_are_counted_as_they_are_reached(tmp_path, monkeypatch):

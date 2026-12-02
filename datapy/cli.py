@@ -373,6 +373,16 @@ def _write(statement: str, args: argparse.Namespace) -> int:
                 if count % FLUSH_ROWS == 0:
                     sys.stdout.flush()
         sys.stdout.flush()
+        for name, count in rows.unfit.items():
+            found = (
+                "1 value is not a number"
+                if count == 1
+                else f"{count} values are not numbers"
+            )
+            print(
+                f"datapy: {found} in column {name!r}, so treated as empty",
+                file=sys.stderr,
+            )
         if rows.skipped:
             noun = "row" if rows.skipped == 1 else "rows"
             print(

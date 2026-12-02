@@ -77,6 +77,9 @@ Do not reopen these without the maintainer asking.
 - **A row must have one field per column.** Too few or too many stops the
   query; `-k` / `skip_bad_rows` skips and counts such rows. Never pad or
   truncate a row to make it fit.
+- **A value that is not a number in a numeric column is empty in the number
+  form**, so it never matches a comparison or sorts among numbers, and it is
+  counted (`unfit`) and reported. Its text form is unchanged.
 - **An empty field is null in every column**, and a column compared with `''`
   is read as `is null`.
 - **Statements are read through the tokenizer in `_statement.py`.** Do not

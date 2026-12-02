@@ -94,6 +94,12 @@ A column of very long whole numbers, such as 20-digit ids, is compared digit
 for digit rather than rounded. Sorting or grouping by such a column is slower
 than by an ordinary number.
 
+A value that is not a number, in a column that is numeric in its first 1,000
+rows (an `N/A` on row 5,000, say), is treated as empty when comparing,
+sorting and calculating, so `age > 60` never matches it. It is still returned
+as written. The command line reports how many it found; in Python the count
+is `unfit` on the result.
+
 If a column only looks numeric in its first 1,000 rows, compare it as text
 with `-t` on the command line or `text=` in Python:
 

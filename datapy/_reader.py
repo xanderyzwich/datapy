@@ -105,6 +105,11 @@ def _number(text: str):
             return None
 
 
+def is_number(text) -> bool:
+    """Whether a stored value reads as a number. SQL: `datapy_is_number(x)`."""
+    return text is None or _number(text) is not None
+
+
 def compare_numbers(left: str, right: str) -> int:
     """Order two values as numbers, exactly, however many digits they have.
 
@@ -199,11 +204,7 @@ class Source:
     @property
     def numeric(self) -> list[str]:
         """The columns that are compared as numbers."""
-        return [
-            name
-            for name, kind in zip(self.columns, self.types)
-            if kind in ("INTEGER", "REAL")
-        ]
+        return [name for name, kind in zip(self.columns, self.types) if kind != "TEXT"]
 
     def rows(self):
         """Every row in the file, each padded to the full width. Single use."""

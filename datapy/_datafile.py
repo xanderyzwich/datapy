@@ -5,10 +5,10 @@ from __future__ import annotations
 import itertools
 import os
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from datapy._errors import DatapyError
-from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers
+from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers, is_number
 from datapy._statement import (
     ROW_FUNCTIONS,
     clean,
@@ -45,10 +45,13 @@ class Result:
 
     - `columns`: the column names, in order.
     - `rows`: the rows, as a list.
+    - `unfit`: values in a numeric column that are not numbers, counted by
+      column (see `Stream.unfit`).
     """
 
     columns: list[str]
     rows: list[sqlite3.Row]
+    unfit: dict[str, int] = field(default_factory=dict)
 
     def __iter__(self):
         return iter(self.rows)
@@ -74,12 +77,20 @@ class Stream:
     - `skipped`: with `skip_bad_rows`, how many rows have been left out so
       far for having the wrong number of fields. Final once the last row has
       been read.
+    - `unfit`: values in a numeric column that are not numbers (an `N/A`
+      after the first 1,000 rows, say), counted by column. They are treated
+      as empty when comparing, sorting and calculating, but still returned as
+      written. Only columns the statement compares or calculates with are
+      checked. Final once the last row has been read.
     """
 
-    def __init__(self, columns: list[str], rows, close, source, *, streamed: bool):
+    def __init__(
+        self, columns: list[str], rows, close, source, table, *, streamed: bool
+    ):
         self.columns = columns
         self.streamed = streamed
         self._source = source
+        self._table = table
         self._rows = rows
         self._close = close
 
@@ -90,6 +101,10 @@ class Stream:
     @property
     def line_ending(self) -> str:
         return self._source.line_ending
+
+    @property
+    def unfit(self) -> dict[str, int]:
+        return dict(self._table.unfit)
 
     def __iter__(self) -> Stream:
         return self
@@ -121,6 +136,10 @@ class _Table:
     `layout` says how each numeric column is stored (see `rewrite`). One that
     is both returned and compared is stored twice, so the value can be handed
     back exactly as it is in the file.
+
+    In the number form of a column, a value that is not a number is made
+    empty, so it cannot match a comparison or sort among the numbers, and is
+    counted in `unfit`. The text form keeps it as written.
     """
 
     def __init__(self, database: str, source: Source, layout: dict[str, str]):
@@ -130,24 +149,32 @@ class _Table:
         self.selects = 0
         self.conn = sqlite3.connect(database)
         self.conn.create_collation(NUMBER_ORDER, compare_numbers)
+        self.conn.create_function("datapy_is_number", 1, is_number, deterministic=True)
         self.conn.execute("pragma journal_mode = off")
         self.conn.execute("pragma synchronous = off")
         # An empty field is null in every column. A number is converted by
         # SQLite itself, and a numeric field of only spaces is empty too.
         definitions, values, copies = [], [], []
+        #: SQL that empties the values of a number column that are not numbers.
+        self._not_numbers = {}
+        self.unfit = {}
         for index, (name, kind) in enumerate(zip(source.columns, source.types)):
-            stored = layout.get(name, "text") if kind in ("INTEGER", "REAL") else "text"
-            if kind == BIG:
+            stored = "text" if kind == "TEXT" else layout.get(name, "text")
+            column = quote(name)
+            if stored == "text":
+                definitions.append(f"{column} TEXT")
+                values.append("nullif(?, '')")
+            elif kind == BIG:
                 # Too large for SQLite to hold as a number without rounding:
                 # kept as text and compared, exactly, by `compare_numbers`.
-                definitions.append(f"{quote(name)} TEXT COLLATE {NUMBER_ORDER}")
+                definitions.append(f"{column} TEXT COLLATE {NUMBER_ORDER}")
                 values.append("nullif(trim(?), '')")
-            elif stored == "text":
-                definitions.append(f"{quote(name)} TEXT")
-                values.append("nullif(?, '')")
+                self._not_numbers[name] = f"not datapy_is_number({column})"
             else:
-                definitions.append(f"{quote(name)} {kind}")
+                # SQLite stores a value it cannot read as a number as text.
+                definitions.append(f"{column} {kind}")
                 values.append("nullif(trim(?), '')")
+                self._not_numbers[name] = f"typeof({column}) = 'text'"
             if stored == "both":
                 copies.append((index, name))
         for index, name in copies:
@@ -181,6 +208,12 @@ class _Table:
                 copied = self._copied
                 rows = (row + [row[index] for index in copied] for row in rows)
             self.conn.executemany(self._insert, rows)
+            for name, condition in self._not_numbers.items():
+                emptied = self.conn.execute(
+                    f"update {self.name} set {quote(name)} = null where {condition}"
+                ).rowcount
+                if emptied:
+                    self.unfit[name] = self.unfit.get(name, 0) + emptied
             self.conn.commit()
         finally:
             self._locked = True
@@ -250,6 +283,9 @@ class DataFile:
     - `path`: the path the file was opened with.
     - `columns`: the column names, in order.
     - `skipped`: how many rows were left out by `skip_bad_rows`.
+    - `unfit`: values in a numeric column that are not numbers, counted by
+      column. They are treated as empty when comparing, sorting and
+      calculating, but still returned as written.
     - `closed`: true once the file has been closed.
     """
 
@@ -286,10 +322,12 @@ class DataFile:
         # both as a number and as it is in the file.
         self._layout = layout or {name: "both" for name in self._numeric}
         self._table = None
+        self._unfit = {}
         try:
             # An empty name is a private database in a temporary file: SQLite
             # keeps a small cache in memory and spills the rest to disk.
             self._table = _Table("", source, self._layout)
+            self._unfit = self._table.unfit
             self._table.fill(source.rows())
         except BaseException:
             self.close()
@@ -309,6 +347,10 @@ class DataFile:
     @property
     def skipped(self) -> int:
         return self._source.skipped
+
+    @property
+    def unfit(self) -> dict[str, int]:
+        return dict(self._unfit)
 
     @property
     def closed(self) -> bool:
@@ -336,7 +378,7 @@ class DataFile:
         use `stream()`.
         """
         rows = self.stream(statement)
-        return Result(rows.columns, list(rows))
+        return Result(rows.columns, list(rows), rows.unfit)
 
     def stream(self, statement: str) -> Stream:
         """Run a select statement and return a `Stream` of its rows.
@@ -360,7 +402,12 @@ class DataFile:
     def _run(self, sql: str, close=None) -> Stream:
         cursor = self._table.execute(sql)
         return Stream(
-            _names(cursor), _fetch(cursor), close, self._source, streamed=False
+            _names(cursor),
+            _fetch(cursor),
+            close,
+            self._source,
+            self._table,
+            streamed=False,
         )
 
     def _is_named(self, name: str) -> bool:
@@ -454,7 +501,7 @@ def stream(
                     source.close()
 
                 rows = _batches(table, source, row_sql, limit)
-                return Stream(_names(cursor), rows, close, source, streamed=True)
+                return Stream(_names(cursor), rows, close, source, table, streamed=True)
             table.close()
             table = None
         data = DataFile._from_source(source, layout)
@@ -492,4 +539,4 @@ def query(
         text=text,
         skip_bad_rows=skip_bad_rows,
     ) as rows:
-        return Result(rows.columns, list(rows))
+        return Result(rows.columns, list(rows), rows.unfit)
