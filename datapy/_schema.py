@@ -17,6 +17,7 @@ _FROM_SAMPLE = {
     "INTEGER": "integer",
     "BIG": "integer",
     "REAL": "decimal",
+    "PRECISE": "decimal",
 }
 _KEYS = ("delimiter", "header", "columns")
 

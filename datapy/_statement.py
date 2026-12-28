@@ -13,6 +13,7 @@ import re
 from typing import NamedTuple
 
 from datapy._errors import DatapyError
+from datapy._reader import needs_exact_decimal
 
 
 class Token(NamedTuple):
@@ -296,7 +297,9 @@ def rewrite(
             replaced[token.start] = quote(table)
         elif token.kind == "position":
             replaced[token.start] = quote(column(token))
-        elif token.kind == "number" and _too_big(token.text):
+        elif token.kind == "number" and (
+            _too_big(token.text) or needs_exact_decimal(token.text)
+        ):
             # SQLite would round it before comparing; as text it is compared
             # digit for digit with a column of numbers this large.
             replaced[token.start] = f"'{token.text}'"

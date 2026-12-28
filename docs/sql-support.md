@@ -77,6 +77,7 @@ value there is one:
 | all whole numbers, e.g. `7`, `-12` | integer |
 | all numbers, some with a decimal point or exponent, e.g. `2.5`, `1e3` | real |
 | all whole numbers, some too large for 64 bits (more than 18 digits) | number, compared exactly |
+| all numbers, some with more than 15 significant digits | decimal, compared exactly |
 | anything else | text |
 
 So `where`, `order by` and arithmetic on a numeric column are numeric. As
@@ -93,6 +94,11 @@ A number with a leading zero, such as a zip code, is compared as text.
 A column of very long whole numbers, such as 20-digit ids, is compared digit
 for digit rather than rounded. Sorting or grouping by such a column is slower
 than by an ordinary number.
+
+A decimal column with more than 15 significant digits, such as
+`1.1234567890123456`, is compared as a `decimal.Decimal` rather than a float,
+so two values a float would round onto one another stay distinct. Sorting or
+grouping by such a column is slower than by an ordinary number.
 
 A value that is not a number, in a column that is numeric in its first 1,000
 rows (an `N/A` on row 5,000, say), is treated as empty when comparing,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import csv
+import decimal
 import io
 import itertools
 import re
@@ -77,6 +78,12 @@ def decoded(binary) -> tuple[io.TextIOWrapper, str]:
 BIG = "BIG"
 #: The collation that compares such a column.
 NUMBER_ORDER = "datapy_number"
+#: The type of a column of decimals with more significant digits than a
+#: 64-bit float holds. It is stored as text and compared by
+#: `compare_decimals`.
+PRECISE = "PRECISE"
+#: The collation that compares such a column.
+DECIMAL_ORDER = "datapy_decimal"
 
 
 def column_type(values: list) -> str:
@@ -91,8 +98,27 @@ def column_type(values: list) -> str:
             return "INTEGER"
         return BIG
     if present and all(_REAL.fullmatch(value) for value in present):
-        return "REAL"
+        # A float keeps about 15 significant digits, so a value with more
+        # can be rounded onto a different one. Only such columns pay for
+        # the exact comparison.
+        return (
+            PRECISE if any(needs_exact_decimal(value) for value in present) else "REAL"
+        )
     return "TEXT"
+
+
+def needs_exact_decimal(text: str) -> bool:
+    """Whether a real number needs more precision than a 64-bit float.
+
+    A float keeps about 15 significant digits, so a number with more can
+    be rounded onto a different number. The exponent does not count: it
+    only moves the point.
+    """
+    if "." not in text and "e" not in text and "E" not in text:
+        return False
+    mantissa = re.split("[eE]", text, maxsplit=1)[0]
+    digits = mantissa.lstrip("+-").replace(".", "").lstrip("0")
+    return len(digits) > 15
 
 
 def _number(text: str):
@@ -127,17 +153,47 @@ def compare_numbers(left: str, right: str) -> int:
     return (a > b) - (a < b)
 
 
+def _decimal(text: str):
+    """Read a value as a `Decimal`, exactly, or `None` if it is not a number."""
+    if not _REAL.fullmatch(text):
+        return None
+    try:
+        value = decimal.Decimal(text)
+    except decimal.InvalidOperation:
+        return None
+    return value if value.is_finite() else None
+
+
+def compare_decimals(left: str, right: str) -> int:
+    """Order two values as decimals, exactly, however many digits they have.
+
+    SQLite calls this for every comparison on a `PRECISE` column, which is
+    slower than its own comparison but does not round. A value that is not
+    a number sorts after every number, as it does in SQLite.
+    """
+    a, b = _decimal(left), _decimal(right)
+    if a is None or b is None:
+        if a is not None:
+            return -1
+        if b is not None:
+            return 1
+        a, b = left, right
+    return (a > b) - (a < b)
+
+
 def _declared_type(declared: dict[str, str], name: str, sampled: str) -> str:
     """The storage type for a column a schema declares.
 
-    The schema decides what the column is. The sample only decides whether a
-    column of whole numbers needs the exact comparison for numbers too large
-    for SQLite's integer.
+    The schema decides what the column is. The sample only decides whether
+    a column needs an exact comparison: whole numbers too large for SQLite's
+    integer, or decimals with more significant digits than a float holds.
     """
     kind = {key.lower(): value for key, value in declared.items()}[name.lower()]
     if kind == "integer":
         return BIG if sampled == BIG else "INTEGER"
-    return "REAL" if kind == "decimal" else "TEXT"
+    if kind == "decimal":
+        return PRECISE if sampled == PRECISE else "REAL"
+    return "TEXT"
 
 
 class Source:
