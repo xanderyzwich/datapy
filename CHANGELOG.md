@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+
+- Decimals with more than 15 significant digits, such as
+  `1.1234567890123456` and `1.1234567890123457`, are compared exactly
+  instead of as a 64-bit float, which rounded them onto one another. Only
+  columns whose first 1,000 rows need it pay for the slower comparison.
+
 ## 0.3.0
 
 ### Added

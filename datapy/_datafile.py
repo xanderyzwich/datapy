@@ -9,7 +9,16 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from datapy._errors import DatapyError
-from datapy._reader import BIG, NUMBER_ORDER, Source, compare_numbers, is_number
+from datapy._reader import (
+    BIG,
+    DECIMAL_ORDER,
+    NUMBER_ORDER,
+    PRECISE,
+    Source,
+    compare_decimals,
+    compare_numbers,
+    is_number,
+)
 from datapy._schema import as_schema
 from datapy._statement import (
     ROW_FUNCTIONS,
@@ -182,6 +191,7 @@ class _Table:
             database, detect_types=sqlite3.PARSE_DECLTYPES if typed else 0
         )
         self.conn.create_collation(NUMBER_ORDER, compare_numbers)
+        self.conn.create_collation(DECIMAL_ORDER, compare_decimals)
         self.conn.create_function("datapy_is_number", 1, is_number, deterministic=True)
         self.conn.execute("pragma journal_mode = off")
         self.conn.execute("pragma synchronous = off")
@@ -197,15 +207,18 @@ class _Table:
             column = quote(name)
             if kind != "TEXT":
                 as_written[name] = (
-                    "TEXT" if not typed else _AS_DECIMAL if kind == "REAL" else _AS_INT
+                    "TEXT"
+                    if not typed
+                    else _AS_DECIMAL if kind in ("REAL", PRECISE) else _AS_INT
                 )
             if stored == "text":
                 definitions.append(f"{column} {as_written.get(name, 'TEXT')}")
                 values.append("nullif(?, '')")
-            elif kind == BIG:
+            elif kind in (BIG, PRECISE):
                 # Too large for SQLite to hold as a number without rounding:
-                # kept as text and compared, exactly, by `compare_numbers`.
-                definitions.append(f"{column} TEXT COLLATE {NUMBER_ORDER}")
+                # kept as text and compared, exactly, by a collation.
+                order = NUMBER_ORDER if kind == BIG else DECIMAL_ORDER
+                definitions.append(f"{column} TEXT COLLATE {order}")
                 values.append("nullif(trim(?), '')")
                 self._not_numbers[name] = f"not datapy_is_number({column})"
             else:

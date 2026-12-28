@@ -197,6 +197,87 @@ def test_other_values_in_a_column_of_very_large_numbers(tmp_path, monkeypatch):
     assert [row[0] for row in datapy.query(over_five)] == ["12345678901234567890", "7"]
 
 
+PRECISE = """name,value
+a,1.1234567890123456
+b,1.1234567890123457
+c,1.5
+d,
+"""
+
+
+@pytest.mark.parametrize(
+    "clauses, expected",
+    [
+        ("", ["a", "b", "c", "d"]),
+        ("where value > 1.1234567890123456", ["b", "c"]),
+        ("where value = 1.1234567890123457", ["b"]),
+        ("where value = 1.1234567890123456", ["a"]),
+        ("where value < 1.1234567890123457 order by value", ["a"]),
+        ("where value in (1.1234567890123456, 1.5)", ["a", "c"]),
+        ("where value between 1.1234567890123456 and 1.1234567890123457", ["a", "b"]),
+        ("where value is null", ["d"]),
+        ("order by value desc limit 3", ["c", "b", "a"]),
+        ("order by value", ["d", "a", "b", "c"]),
+    ],
+)
+def test_decimals_with_more_digits_than_a_float_compare_exactly(
+    tmp_path, monkeypatch, clauses, expected
+):
+    (tmp_path / "precise.csv").write_text(PRECISE)
+    monkeypatch.chdir(tmp_path)
+    statement = f"select name, value from precise.csv {clauses}"
+    result = datapy.query(statement)
+    assert [row["name"] for row in result] == expected
+    assert all(row["value"] is None or row["value"] in PRECISE for row in result)
+    with datapy.open("precise.csv") as opened:
+        assert [row["name"] for row in opened.query(statement)] == expected
+
+
+def test_group_by_keeps_decimals_that_a_float_would_merge(tmp_path, monkeypatch):
+    (tmp_path / "precise.csv").write_text(PRECISE)
+    monkeypatch.chdir(tmp_path)
+    result = datapy.query(
+        "select value, count(*) from precise.csv group by value order by value"
+    )
+    assert [tuple(row) for row in result] == [
+        (None, 1),
+        ("1.1234567890123456", 1),
+        ("1.1234567890123457", 1),
+        ("1.5", 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        (["1.5", "10.50", "1e3"], "REAL"),
+        (["0.12345678901234567"], _reader.PRECISE),
+        (["1.1234567890123456", "1.1234567890123457"], _reader.PRECISE),
+        (["123456789012345.6"], _reader.PRECISE),
+        (["1.00000000000000"], "REAL"),  # 15 significant digits
+    ],
+)
+def test_column_type_only_marks_decimals_needing_exact_comparison(values, expected):
+    assert _reader.column_type(values) == expected
+
+
+def test_other_values_in_a_precise_column(tmp_path, monkeypatch):
+    # The type comes from the first rows; later values may be anything.
+    monkeypatch.setattr(_reader, "SAMPLE_ROWS", 2)
+    path = tmp_path / "t.csv"
+    path.write_text("value\n1.1234567890123456\n7\nn/a\n2.5\nabc\n")
+    # Values that are not numbers compare as empty, so sort first.
+    in_order = ["n/a", "abc", "1.1234567890123456", "2.5", "7"]
+    statement = f"select value from {path} order by value"
+    assert [row[0] for row in datapy.query(statement)] == in_order
+    with datapy.open(path) as opened:
+        assert [
+            row[0] for row in opened.query("select value from t order by value")
+        ] == (in_order)
+    over = f"select value from {path} where value > 1.1234567890123456 and value < 10"
+    assert [row[0] for row in datapy.query(over)] == ["7", "2.5"]
+
+
 LATE = (
     "name,age\n"
     + "".join(f"p{i},{20 + i % 50}\n" for i in range(5))
